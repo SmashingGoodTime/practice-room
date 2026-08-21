@@ -28,6 +28,51 @@ namespace
         levels down; six gives room for a differently-nested build tree without
         wandering off into C:\. */
     constexpr int kMaxParentHops = 6;
+
+   #if JUCE_LINUX || JUCE_BSD
+    /** Where the settings file belongs on Linux.
+
+        juce::PropertiesFile::Options builds its Linux path as `~/<folderName>`
+        and ignores userApplicationDataDirectory entirely, so the stock default
+        is a VISIBLE ~/VocalTrainer/ — while theme.json (Theme.cpp) and the
+        song-library fallback (defaultLibraryRoot, below) both sit under
+        ~/.config/VocalTrainer/. Three pieces of state for one app, in two
+        places, one of them not hidden and not XDG-conformant.
+
+        Deriving the path from userApplicationDataDirectory puts all three in one
+        directory AND honours XDG_CONFIG_HOME, which a hardcoded ".config" would
+        quietly get wrong on a machine that sets it. */
+    juce::File xdgSettingsFile (const juce::PropertiesFile::Options& options)
+    {
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                  .getChildFile (options.folderName)
+                  .getChildFile (options.applicationName)
+                  .withFileExtension (options.filenameSuffix);
+    }
+
+    /** One-time move of a pre-XDG settings file.
+
+        Without this, changing the path silently orphans every existing setting:
+        the app comes up with defaults, the user's monitor level and remembered
+        folders appear to have been forgotten, and the old file sits in the home
+        directory forever with nothing to point at it.
+
+        Only ever moves INTO an empty slot, so a file already at the new location
+        always wins and this cannot clobber newer state. The old directory is
+        removed only when empty — File::deleteFile() is rmdir() for a directory,
+        which fails on a non-empty one — so anything else a user put in there
+        survives. */
+    void migrateLegacySettingsFile (const juce::File& legacy, const juce::File& target)
+    {
+        if (target.existsAsFile() || ! legacy.existsAsFile() || legacy == target)
+            return;
+
+        target.getParentDirectory().createDirectory();
+
+        if (legacy.moveFileTo (target))
+            legacy.getParentDirectory().deleteFile();
+    }
+   #endif
 }
 
 //==============================================================================
@@ -44,7 +89,18 @@ AppSettings::AppSettings()
     options.millisecondsBeforeSaving = 2000;
     options.storageFormat            = juce::PropertiesFile::storeAsXML;
 
-    props = std::make_unique<juce::PropertiesFile> (options);
+   #if JUCE_LINUX || JUCE_BSD
+    // getDefaultFile() would hand back ~/VocalTrainer/VocalTrainer.settings here.
+    // Take the XDG path instead, carrying any existing file across on the way.
+    const auto settingsFile = xdgSettingsFile (options);
+    migrateLegacySettingsFile (options.getDefaultFile(), settingsFile);
+   #else
+    // Byte-identical to PropertiesFile(Options), which is itself defined as
+    // PropertiesFile(o.getDefaultFile(), o). Windows and macOS are untouched.
+    const auto settingsFile = options.getDefaultFile();
+   #endif
+
+    props = std::make_unique<juce::PropertiesFile> (settingsFile, options);
 }
 
 AppSettings::~AppSettings()
