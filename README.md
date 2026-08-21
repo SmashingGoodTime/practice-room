@@ -49,21 +49,22 @@ copyleft in the shipped binary, and there is a hard do-not-link list.
 
 ---
 
-## Building (Windows 11, VS Build Tools 2022, no full IDE)
+## Building
 
-**Windows only, currently.** Nothing in the code is Windows-specific by design, but no other
-platform has been built or tested — treat macOS and Linux as unknown rather than supported.
+**Windows 11 and Linux are both built and tested.** macOS is unknown rather than
+unsupported — nothing in the code is hostile to it, it simply has not been tried.
 
-The machine this was developed on has no Visual Studio IDE and no standalone CMake on `PATH`,
-so the commands below use the CMake bundled with the Build Tools. If you have `cmake` and a
-compiler on `PATH` already, plain `cmake` works and you can skip the `vcvars64.bat` step.
+The Linux port needed **zero source changes**: there is not a single `_WIN32` or
+`windows.h` in `src/` or `tests/`, and JUCE covers the rest. What differs between the two
+platforms is entirely in this section — the toolchain, the paths, and on Linux a list of
+`-dev` packages.
 
 ### One-time
 
 JUCE 9.0.0 must be present as a **plain directory** at `./JUCE` (it is *not* a git submodule,
 and it is gitignored). From the repo root:
 
-```powershell
+```
 git clone --depth 1 --branch 9.0.0 https://github.com/juce-framework/JUCE.git JUCE
 ```
 
@@ -71,7 +72,11 @@ git clone --depth 1 --branch 9.0.0 https://github.com/juce-framework/JUCE.git JU
 Starter tier. An unregistered clone is AGPLv3, and that applies to whatever you build from it
 regardless of this project's MIT licence. See [`THIRD-PARTY.md`](THIRD-PARTY.md).
 
-### Configure and build
+### Configure and build — Windows
+
+The machine this was developed on has no Visual Studio IDE and no standalone CMake on `PATH`,
+so the commands below use the CMake bundled with the Build Tools. If you have `cmake` and a
+compiler on `PATH` already, plain `cmake` works and you can skip the `vcvars64.bat` step.
 
 Open a plain PowerShell prompt in the repo root, then:
 
@@ -95,6 +100,45 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
+### Configure and build — Linux
+
+Built and tested on Linux Mint 22.3 (Ubuntu 24.04 base), X11, GCC 13.3. `g++` and `make`
+are usually already present; CMake, Ninja and a set of `-dev` headers are not:
+
+```bash
+sudo apt install cmake ninja-build libasound2-dev libfreetype-dev libfontconfig1-dev \
+    libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxrender-dev \
+    libxcomposite-dev libxcursor-dev libxi-dev
+```
+
+**That list is deliberately shorter than JUCE's own `docs/Linux Dependencies.md`.** This
+project sets `JUCE_WEB_BROWSER=0` and `JUCE_USE_CURL=0`, which drops
+`libwebkit2gtk-4.1-dev` (~300 MB) and `libcurl4-openssl-dev`; `JUCE_JACK` defaults to `0`,
+so `libjack-jackd2-dev` is out; and `juce_opengl` is never linked, so the mesa/EGL packages
+are unnecessary. Pasting JUCE's full command in instead installs a lot this build never
+touches.
+
+**The X11 `-dev` packages are needed even though JUCE dlopens X11 at runtime.**
+`juce_XSymbols_linux.h` loads `libX11.so.6` and friends through `DynamicLibrary`, but
+`juce_gui_basics.h` still `#include`s their headers — so a missing package fails at the
+include, long before any link step. Having the runtime `.so`s is not enough.
+
+Then, from the repo root:
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+Configure prints `Package 'egl' ... not found`, and the same for `gl`, `libcurl` and
+`webkit2gtk-4.0`. **That is expected and harmless** — JUCE probes for the optional features
+this build compiles out and reports the absence rather than failing on it.
+
+Wayland is untested; the X11 session is what has been run. JUCE 9 is X11-native, so under a
+Wayland compositor expect it to go through XWayland.
+
+### Both platforms
+
 Build a single target instead of everything with `--target VocalTrainer_Standalone`
 or `--target vt_tests`.
 
@@ -108,9 +152,20 @@ reconfigure each time.
 build\VocalTrainer_artefacts\Release\Standalone\Vocal Trainer.exe
 ```
 
+On Linux there is no extension, and the space in the product name needs quoting:
+
+```bash
+"./build/VocalTrainer_artefacts/Release/Standalone/Vocal Trainer"
+```
+
 On first launch, open **Options → Audio/MIDI Settings** and pick the input device and the
 mic channel. The app owns the audio device outright, and the choice is remembered between
-runs.
+runs — on Linux in `~/.config/Vocal Trainer.settings`.
+
+On Linux the device layer is ALSA. Under PipeWire that works through its ALSA compatibility
+layer with nothing to configure — the app shows up as a normal capture client
+(`PipeWire ALSA [Vocal Trainer]`), so `pactl list source-outputs` is a quick way to confirm
+the mic is genuinely open if the level meter looks wrong.
 
 **The toolbar shows only what applies right now.** With a chart loaded it is one row —
 `Unload | Exercises... | |< Play Levels | Rec Listen Review | ...` — and the free-sing controls
@@ -129,8 +184,8 @@ All five runners are registered with CTest, so from the build directory:
 ctest --output-on-failure
 ```
 
-(`ctest.exe` sits next to `cmake.exe` in the Build Tools.) Each runner is also
-an ordinary console app you can run on its own:
+(On Windows, `ctest.exe` sits next to `cmake.exe` in the Build Tools; on Linux it comes with
+the `cmake` package.) Each runner is also an ordinary console app you can run on its own:
 
 ```
 build\vt_tests_artefacts\Release\vt_tests.exe
@@ -139,6 +194,20 @@ build\vt_render_tests_artefacts\Release\vt_render_tests.exe
 build\vt_backing_tests_artefacts\Release\vt_backing_tests.exe
 build\vt_score_tests_artefacts\Release\vt_score_tests.exe
 ```
+
+```bash
+build/vt_tests_artefacts/Release/vt_tests
+build/vt_chart_tests_artefacts/Release/vt_chart_tests
+build/vt_render_tests_artefacts/Release/vt_render_tests
+build/vt_backing_tests_artefacts/Release/vt_backing_tests
+build/vt_score_tests_artefacts/Release/vt_score_tests
+```
+
+**One check in `vt_render_tests` fails until the Python venv exists** — `import: the
+vocalchart interpreter is discoverable` walks up from the executable looking for
+`.venv/bin/python` (`.venv\Scripts\python.exe` on Windows). A clean clone with no venv
+reports 40/41 here, and that is the venv missing, not a broken build. See
+[The offline pipeline](#the-offline-pipeline).
 
 `vt_tests` covers the DSP core (12 cases). `vt_chart_tests` covers chart parsing, the
 time queries, octave folding, and chart editing round-tripped through the writer
@@ -153,6 +222,10 @@ checks fails, or when a colour is being tuned:
 ```powershell
 $env:VT_RENDER_DUMP_DIR = "$env:TEMP\vt-frames"
 build\vt_render_tests_artefacts\Release\vt_render_tests.exe
+```
+
+```bash
+VT_RENDER_DUMP_DIR=/tmp/vt-frames build/vt_render_tests_artefacts/Release/vt_render_tests
 ```
 
 `vt_score_tests` covers scoring and exercise generation (70 checks). Two of its cases guard
@@ -179,6 +252,10 @@ Python side:
 
 ```
 cd python && ..\.venv\Scripts\python.exe -m pytest tests -q
+```
+
+```bash
+cd python && ../.venv/bin/python -m pytest tests -q
 ```
 
 Disable the C++ test targets entirely with `-DVT_BUILD_TESTS=OFF`.
@@ -242,8 +319,9 @@ Two things the highway does deliberately, which can look like bugs:
   singing a soprano line would see full marks with the trace nowhere near the bar, and
   would stop trusting the feedback.
 
-Every geometry and colour constant lives in `%APPDATA%\VocalTrainer\theme.json` and
-hot-reloads within 250 ms — no rebuild needed to tune the look.
+Every geometry and colour constant lives in `%APPDATA%\VocalTrainer\theme.json`
+(`~/.config/VocalTrainer/theme.json` on Linux) and hot-reloads within 250 ms — no rebuild
+needed to tune the look.
 
 #### The piano keyboard down the left, in free sing
 
@@ -336,6 +414,32 @@ found by walking up from the executable, then `%APPDATA%\VocalTrainer\songs`. Th
 *reads* it agree on where songs live without either naming a path. It is remembered in
 `%APPDATA%\VocalTrainer\VocalTrainer.settings` — never in serialised session state, because
 an absolute path baked into a saved session breaks permanently the day the library moves.
+
+On Linux the song-library fallback is `~/.config/VocalTrainer/songs` — `defaultLibraryRoot()`
+asks for `userApplicationDataDirectory`, which JUCE maps to `~/.config`. The resolution
+order itself does not change.
+
+The settings file sits beside them, at `~/.config/VocalTrainer/VocalTrainer.settings` —
+but **only because `AppSettings` overrides JUCE to put it there.** Left alone,
+`PropertiesFile::Options` on Linux ignores `userApplicationDataDirectory` and builds its
+path as `~/<folderName>`, which with `folderName = "VocalTrainer"` means a *visible*
+`~/VocalTrainer/` in the home directory while `theme.json` and `songs/` live under
+`~/.config/VocalTrainer/` — one app, two locations, one of them neither hidden nor
+XDG-conformant. So the Linux branch of the constructor derives the path from
+`userApplicationDataDirectory` instead. That also honours `XDG_CONFIG_HOME`, which a
+hardcoded `.config` would silently get wrong.
+
+**Upgrading moves the old file for you.** A settings file still at
+`~/VocalTrainer/VocalTrainer.settings` is migrated on first run, because changing the path
+without moving it would silently orphan every stored setting — the app would come up with
+defaults and the old file would sit there with nothing pointing at it. The move only ever
+goes into an empty slot, so a file already at the new location wins, and the old directory
+is removed only when empty. Windows and macOS paths are untouched.
+
+Separately, the standalone wrapper keeps *its* state — the chosen audio device, the mic
+channel, window position — in `~/.config/Vocal Trainer.settings` (product name, with the
+space). That is JUCE's file, not this project's, which is why the two are named
+differently. Delete it to get the first-launch device prompt back.
 
 ### Warm-ups: scales, arpeggios and interval drills
 
@@ -453,6 +557,23 @@ py -3.11 -m venv .venv
 python -m pip install -e python
 ```
 
+```bash
+sudo apt install ffmpeg          # the only system package the pipeline needs
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e python
+```
+
+Python 3.12 also satisfies the `>=3.11,<3.13` floor if that is what the distro ships;
+3.11 is what has been run. The CLI then lives at `.venv/bin/vocalchart` — there is no need
+to activate the venv to use it.
+
+**`-v` reporting `cuda unavailable (ValueError); trying next` in the lyrics stage is
+expected, not a fault.** faster-whisper asks for CUDA first, but CTranslate2 needs the
+cuDNN/cuBLAS libraries that only `torch` ships — and `torch` is deliberately absent from
+this venv — so it falls back to CPU, which is the documented path (~9.7x realtime, ~20 s
+for a four-minute chart). Installing `nvidia-cudnn-cu12` here to force GPU is exactly the
+kind of change DESIGN.md:375 warns against.
+
 ### Commands
 
 | | |
@@ -484,6 +605,19 @@ py -3.11 -m venv .venv-separate
     --index-url https://download.pytorch.org/whl/cu126
 ```
 
+```bash
+python3.11 -m venv .venv-separate
+.venv-separate/bin/python -m pip install "audio-separator[gpu]==0.44.5"
+.venv-separate/bin/python -m pip install \
+    torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 \
+    --index-url https://download.pytorch.org/whl/cu126
+```
+
+Run those as **two separate commands**, in that order. This is not theoretical: on a clean
+Linux install, step 1 really does pull `torch 2.13.0` + `torchvision 0.28.0`, and step 2
+then uninstalls both and puts the pinned cu126 trio in their place. Collapse them into one
+`pip install` and you keep whatever pip resolved first.
+
 Three things about that recipe are load-bearing:
 
 - **`cu126`, not the `cu124` in DESIGN.md.** The cu124 index stopped carrying
@@ -502,7 +636,21 @@ Three things about that recipe are load-bearing:
 No NVIDIA GPU? Use `/whl/cpu` and `audio-separator[cpu]`; everything works, just
 slowly. Point `VOCALCHART_SEPARATOR_PYTHON` at a different interpreter to
 override discovery, and `VOCALCHART_SEPARATOR_MODELS` to move the 610 MB model
-cache out of `%LOCALAPPDATA%\VocalTrainer\separator-models`.
+cache out of `%LOCALAPPDATA%\VocalTrainer\separator-models` — on Linux that cache
+defaults to `~/.cache/VocalTrainer/separator-models`.
+
+**Expect this venv to land around 8 GB, not the ~3 GB the `.gitignore` guesses.** Step 1
+installs a complete CUDA **13** library set as torch 2.13.0's dependencies; step 2
+uninstalls torch itself but pip does not remove orphaned dependencies, so both that set and
+the cu126 one it actually uses stay on disk. Harmless — `torch 2.8.0+cu126` binds the
+`-cu12` packages by name — and worth leaving alone, since `onnxruntime-gpu` is also present
+for audio-separator's ONNX models. Just do not be alarmed by the size.
+
+**An older card may not appear in `torch.cuda.get_arch_list()` and still work.** A GTX
+1050 Ti is `sm_61`, which is absent from the cu126 build's list, but CUDA cubins are
+forward-compatible within a major version so the `sm_60` code runs on it. Confirm by
+running something real — a `matmul` on `device='cuda'` — rather than by reading the arch
+list or pip's output.
 
 ### Separation quality, measured here
 
@@ -557,7 +705,7 @@ tests/test_pitch.cpp  pitch detector tests (vt_tests console app)
 tests/test_score.cpp  scoring + exercise generation (vt_score_tests)
 JUCE/                 JUCE 9.0.0 clone — gitignored, not a submodule
 .venv/                Python 3.11 venv for the offline pipeline — gitignored
-.venv-separate/       Python 3.11 venv holding torch + audio-separator — gitignored
+.venv-separate/       Python 3.11 venv holding torch + audio-separator — gitignored, ~8 GB
 build/                CMake build tree — gitignored
 ```
 
@@ -584,5 +732,5 @@ you out. [`THIRD-PARTY.md`](THIRD-PARTY.md) has the full detail.
    exception, `songs/synth-demo/`, is synthesised here and carries no third-party rights.
 
 The separation model weights are also not redistributable. They download to
-`%LOCALAPPDATA%\VocalTrainer\separator-models`, outside the repo, so they cannot be committed
-by accident.
+`%LOCALAPPDATA%\VocalTrainer\separator-models` (`~/.cache/VocalTrainer/separator-models` on
+Linux), outside the repo, so they cannot be committed by accident.
