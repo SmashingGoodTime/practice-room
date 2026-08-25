@@ -46,11 +46,13 @@ from .paths import SongPaths, sha1_of_file
 __all__ = [
     "DEFAULT_MODEL",
     "SEPARATOR_ID",
+    "PARTS_SEPARATOR_ID",
     "SeparationError",
     "SeparationResult",
     "default_model_dir",
     "find_separator_python",
     "separator_available",
+    "separate_parts",
     "separate_song",
 ]
 
@@ -67,8 +69,8 @@ SEPARATOR_ID = "bs-roformer ep_317"
 # sit on. Two import paths must not produce wildly different monitoring levels.
 BACKING_PEAK = 0.7
 
-_ENV_PYTHON = "VOCALCHART_SEPARATOR_PYTHON"
-_ENV_MODEL_DIR = "VOCALCHART_SEPARATOR_MODELS"
+_ENV_PYTHON = "PRACTICECHART_SEPARATOR_PYTHON"
+_ENV_MODEL_DIR = "PRACTICECHART_SEPARATOR_MODELS"
 
 _PROVENANCE_NAME = ".separated.json"
 
@@ -107,7 +109,7 @@ class SeparationResult:
 # --------------------------------------------------------------------------- #
 
 def _repo_root() -> Path:
-    """vocal-trainer/ - two levels above python/vocalchart/."""
+    """practice-room/ - two levels above python/practicechart/."""
     return Path(__file__).resolve().parents[2]
 
 
@@ -127,7 +129,7 @@ def find_separator_python(explicit: Optional[str | Path] = None) -> Path:
     """The interpreter that has audio-separator, or a SeparationError saying how
     to make one.
 
-    Order: explicit argument, $VOCALCHART_SEPARATOR_PYTHON, ./.venv-separate,
+    Order: explicit argument, $PRACTICECHART_SEPARATOR_PYTHON, ./.venv-separate,
     then this interpreter if audio-separator happens to be installed in it
     (true for a single-venv setup, which is supported but not recommended).
     """
@@ -192,10 +194,10 @@ def default_model_dir() -> Path:
         return Path(override)
     local = os.environ.get("LOCALAPPDATA")
     if local:
-        return Path(local) / "VocalTrainer" / "separator-models"
+        return Path(local) / "PracticeRoom" / "separator-models"
     xdg = os.environ.get("XDG_CACHE_HOME")
     base = Path(xdg) if xdg else Path.home() / ".cache"
-    return base / "VocalTrainer" / "separator-models"
+    return base / "PracticeRoom" / "separator-models"
 
 
 # --------------------------------------------------------------------------- #
@@ -225,7 +227,7 @@ def _write_provenance(song: SongPaths, *, model: str, source_sha1: str,
     with a lossy reconstruction of itself.
     """
     payload = {
-        "tool": "vocalchart",
+        "tool": "practicechart",
         "stage": "separate",
         "model": model,
         "separator": SEPARATOR_ID,
@@ -316,7 +318,8 @@ def _percent_in(text: str) -> Optional[float]:
 def _run_driver(python: Path, *, audio: Path, out_dir: Path, model: str,
                 model_dir: Path, say: Progress,
                 on_percent: Optional[PercentSink],
-                cancel: Optional[CancelCheck] = None) -> dict:
+                cancel: Optional[CancelCheck] = None,
+                engine: str = "roformer") -> dict:
     """Run _sep_driver.py under `python` and return its result event.
 
     Cancellation is handled HERE rather than by the caller killing us, because
@@ -333,7 +336,8 @@ def _run_driver(python: Path, *, audio: Path, out_dir: Path, model: str,
            "--input", str(audio),
            "--output-dir", str(out_dir),
            "--model", model,
-           "--model-dir", str(model_dir)]
+           "--model-dir", str(model_dir),
+           "--engine", engine]
 
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
@@ -364,7 +368,7 @@ def _run_driver(python: Path, *, audio: Path, out_dir: Path, model: str,
 
     # Tail of the child's stderr, kept ONLY for the failure report. Without it,
     # anything that kills the driver before it can emit a JSON error event — a
-    # VOCALCHART_SEPARATOR_PYTHON pointing at the wrong interpreter, a missing
+    # PRACTICECHART_SEPARATOR_PYTHON pointing at the wrong interpreter, a missing
     # VC runtime, a native CUDA abort — reported a bare exit code with the real
     # error text thrown away.
     stderr_tail: list[str] = []
@@ -504,7 +508,7 @@ def separate_song(
         raise SeparationError(
             f"no source recording in {song.root}.\n"
             f"Stage 0 separates source.* into stems; there is nothing to separate. "
-            f"Use 'vocalchart add-song <audiofile> {song.root}' to put one there.")
+            f"Use 'practicechart add-song <audiofile> {song.root}' to put one there.")
 
     provenance = _read_provenance(song)
     source_sha1 = sha1_of_file(source)
@@ -594,3 +598,146 @@ def separate_song(
         skipped=False,
         reason="",
     )
+
+
+# --------------------------------------------------------------------------- #
+# part stems (stage 0b) - HDemucs, for the bass/drum PART charts
+# --------------------------------------------------------------------------- #
+
+PARTS_SEPARATOR_ID = "htdemucs (torchaudio)"
+
+_PARTS_PROVENANCE_NAME = ".separated-parts.json"
+
+# The two stems the part charts are built from. HDemucs also yields Vocals and
+# Other; they are left in the work directory on purpose. The vocal part chart
+# belongs to the BS-Roformer stage, whose vocal isolation measures ~12.9 dB SDR
+# against HDemucs' ~8-9, and "Other" is a grab bag no instrument chart should
+# be built from.
+_PART_STEMS = ("bass", "drums")
+
+
+def _parts_provenance_path(song: SongPaths) -> Path:
+    return song.stems_dir / _PARTS_PROVENANCE_NAME
+
+
+def _read_parts_provenance(song: SongPaths) -> Optional[dict]:
+    path = _parts_provenance_path(song)
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:                                  # noqa: BLE001
+        return None
+
+
+def _write_parts_provenance(song: SongPaths, *, source_sha1: str, device: str) -> None:
+    payload = {
+        "tool": "practicechart",
+        "stage": "separate-parts",
+        "model": "htdemucs (torchaudio)",
+        "separator": PARTS_SEPARATOR_ID,
+        "device": device,
+        "sourceSha1": source_sha1,
+        "stems": list(_PART_STEMS),
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    _parts_provenance_path(song).write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def separate_parts(
+    song: SongPaths,
+    *,
+    force: bool = False,
+    python: Optional[str | Path] = None,
+    model_dir: Optional[str | Path] = None,
+    progress: Optional[Progress] = None,
+    on_percent: Optional[PercentSink] = None,
+    cancel: Optional[CancelCheck] = None,
+) -> SeparationResult:
+    """Extract the BASS and DRUMS stems (HDemucs) for the per-part charts.
+
+    Separate from `separate_song` in BOTH model and contract: that stage owns
+    stems/vocals.wav + backing.wav with the karaoke Roformer and must never be
+    replaced by a lower-quality separator; this one only ever touches
+    stems/bass.wav and stems/drums.wav, which nothing else produces.
+    """
+    say: Progress = progress or (lambda _msg: None)
+
+    source = song.source()
+    if source is None:
+        raise SeparationError(
+            f"no source recording in {song.root} - there is nothing to separate.")
+
+    missing = [s for s in _PART_STEMS
+               if not (song.stems_dir / f"{s}.wav").exists()]
+
+    source_sha1 = sha1_of_file(source)
+
+    if not force and not missing:
+        prov = _read_parts_provenance(song)
+        if prov is not None and prov.get("sourceSha1") == source_sha1:
+            return SeparationResult(
+                vocals=None, instrumental=None, model=prov.get("model", ""),
+                device=prov.get("device", "unknown"), skipped=True,
+                reason=f"part stems already separated from this exact source "
+                       f"({prov.get('separator', '')})")
+        say("source recording changed since the last part separation; re-separating")
+
+    interpreter = find_separator_python(python)
+    models = Path(model_dir) if model_dir else default_model_dir()
+    say(f"stage 0b: separating {source.name} into part stems "
+        f"(HDemucs; first run downloads ~160 MB of weights)")
+    say(f"  interpreter {interpreter}")
+
+    work = song.cache_dir / "separate-parts"
+    work.mkdir(parents=True, exist_ok=True)
+    for stale in work.glob("*"):
+        if stale.is_file():
+            stale.unlink()
+
+    result = _run_driver(interpreter, audio=source, out_dir=work,
+                         model="htdemucs", model_dir=models, say=say,
+                         on_percent=on_percent, cancel=cancel, engine="demucs")
+
+    outputs = [str(p) for p in result.get("outputs", [])]
+    device = str(result.get("device", "unknown"))
+
+    song.ensure_dirs()
+
+    written: list[Path] = []
+
+    for stem in _PART_STEMS:
+        match = None
+
+        for name in outputs:
+            low = Path(name).name.lower()
+            if f"({stem})" in low or f"_{stem}" in low:
+                match = Path(name)
+                break
+
+        if match is None or not match.exists():
+            raise SeparationError(
+                f"part separation produced no '{stem}' stem.\n"
+                f"Got: {', '.join(Path(o).name for o in outputs) or '(nothing)'}")
+
+        dest = song.stems_dir / f"{stem}.wav"
+        # Mono, like the karaoke stage's vocals.wav: every analysis consumer
+        # downmixes anyway.
+        _write_mono_wav(match, dest)
+        written.append(dest)
+        say(f"  wrote {dest.name}")
+
+    _write_parts_provenance(song, source_sha1=source_sha1, device=device)
+
+    for leftover in work.glob("*"):
+        if leftover.is_file():
+            leftover.unlink()
+    try:
+        work.rmdir()
+    except OSError:                                    # pragma: no cover
+        pass
+
+    return SeparationResult(
+        vocals=None, instrumental=None,
+        model="htdemucs (torchaudio)", device=device, skipped=False, reason="")

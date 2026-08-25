@@ -31,8 +31,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from vocalchart.chart import Chart, Contour, Note, Phrase
-from vocalchart.segment import build_note, build_phrase, get_field, set_fields
+from practicechart.chart import Chart, Contour, Note, Phrase
+from practicechart.segment import build_note, build_phrase, get_field, set_fields
 
 __all__ = [
     "DEFAULT_BPM_HEADER",

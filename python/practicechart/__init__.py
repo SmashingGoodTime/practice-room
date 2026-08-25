@@ -1,13 +1,13 @@
-"""vocalchart — offline pipeline that turns a song into a vocal note chart.
+"""practicechart — offline pipeline that turns a song into a note chart.
 
-Milestone 2 of the Vocal Trainer project. See docs/DESIGN.md sections 3 (chart
+Milestone 2 of the Practice Room project. See docs/DESIGN.md sections 3 (chart
 format, normative) and 4 (offline pipeline).
 
-    from vocalchart import Chart, Note, SongPaths
+    from practicechart import Chart, Note, SongPaths
     chart = Chart.read_json("songs/amazing-grace-demo/chart.json")
 
-`vocalchart.f0` pulls in numpy/librosa/swift_f0 and is therefore imported lazily:
-`from vocalchart import f0` and `vocalchart.f0.analyse_f0(...)` both work, but
+`practicechart.f0` pulls in numpy/librosa/swift_f0 and is therefore imported lazily:
+`from practicechart import f0` and `practicechart.f0.analyse_f0(...)` both work, but
 merely importing this package does not pay for the analysis stack.
 """
 
@@ -41,9 +41,9 @@ if TYPE_CHECKING:  # pragma: no cover
     from .f0 import F0Result, analyse_f0
 
 _LAZY = {
-    "F0Result": ("vocalchart.f0", "F0Result"),
-    "analyse_f0": ("vocalchart.f0", "analyse_f0"),
-    "f0": ("vocalchart.f0", None),
+    "F0Result": ("practicechart.f0", "F0Result"),
+    "analyse_f0": ("practicechart.f0", "analyse_f0"),
+    "f0": ("practicechart.f0", None),
 }
 
 

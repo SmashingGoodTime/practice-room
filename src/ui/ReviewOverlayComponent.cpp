@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -476,4 +476,4 @@ void ReviewOverlayComponent::mouseExit (const juce::MouseEvent&)
     }
 }
 
-} // namespace vt
+} // namespace pr

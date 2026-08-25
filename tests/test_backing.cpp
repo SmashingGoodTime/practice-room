@@ -67,7 +67,7 @@ namespace
         combination the separator produces. */
     juce::File writeTestWav (double fileRate = 44100.0, double seconds = 2.0)
     {
-        auto file = juce::File::createTempFile ("vt_backing_test.wav");
+        auto file = juce::File::createTempFile ("pr_backing_test.wav");
         const int numSamples = (int) (fileRate * seconds);
 
         juce::AudioBuffer<float> tone (2, numSamples);
@@ -105,7 +105,7 @@ int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
 
-    std::cout << "vocal-trainer BackingPlayer lifecycle tests\n"
+    std::cout << "practice-room BackingPlayer lifecycle tests\n"
               << "-------------------------------------------" << std::endl;
 
     const auto wav = writeTestWav();
@@ -122,7 +122,7 @@ int main()
     // THE CRASH. Play, then release the device, then take one more callback.
     //==========================================================================
     {
-        vt::BackingPlayer player;
+        pr::BackingPlayer player;
         juce::String error;
 
         player.prepare (kDeviceRate, kBlockSize);
@@ -163,7 +163,7 @@ int main()
     // Rendering before prepare() has ever run — the same hole at startup.
     //==========================================================================
     {
-        vt::BackingPlayer player;
+        pr::BackingPlayer player;
         juce::String error;
 
         player.load (wav, error);
@@ -181,7 +181,7 @@ int main()
     // what "Add song..." does the instant a chart finishes building.
     //==========================================================================
     {
-        vt::BackingPlayer player;
+        pr::BackingPlayer player;
         juce::String error;
 
         player.prepare (kDeviceRate, kBlockSize);
@@ -210,7 +210,7 @@ int main()
     // has the same hole and needs the same proof.
     //==========================================================================
     {
-        vt::BackingPlayer player;
+        pr::BackingPlayer player;
         juce::String error;
 
         player.prepare (kDeviceRate, kBlockSize);
@@ -239,17 +239,17 @@ int main()
     // first time they turn the guide off to test their ear.
     //==========================================================================
     {
-        const auto spec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::majorScale,
+        const auto spec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::majorScale,
                                                                 60, 72);
         juce::String error;
-        auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+        auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
         check (chart != nullptr, "exercise audio: the chart builds", error);
 
         if (chart != nullptr)
         {
-            const auto click = vt::ExerciseAudio::renderClickTrack (*chart, spec, kDeviceRate);
-            const auto guide = vt::ExerciseAudio::renderGuideTone (*chart, spec, kDeviceRate);
+            const auto click = pr::ExerciseAudio::renderClickTrack (*chart, spec, kDeviceRate);
+            const auto guide = pr::ExerciseAudio::renderGuideTone (*chart, spec, kDeviceRate);
 
             const auto rangeMagnitude = [kDeviceRate = kDeviceRate] (const juce::AudioBuffer<float>& b,
                                                                      double fromSeconds, double toSeconds)
@@ -262,8 +262,8 @@ int main()
                 return to > from ? b.getMagnitude (from, to - from) : 0.0f;
             };
 
-            const auto reference = vt::ExerciseLibrary::referencePitchSeconds (spec);
-            const auto leadIn    = vt::ExerciseLibrary::leadInSeconds (spec);
+            const auto reference = pr::ExerciseLibrary::referencePitchSeconds (spec);
+            const auto leadIn    = pr::ExerciseLibrary::leadInSeconds (spec);
 
             check (click.getNumSamples() > 0 && guide.getNumSamples() > 0,
                    "exercise audio: both decks rendered",
@@ -314,16 +314,16 @@ int main()
             // way the wrong side of this.
             //------------------------------------------------------------------
             {
-                const auto longest = vt::ExerciseLibrary::makeDefaultSpec (
-                                         vt::ExerciseSpec::Kind::majorScale, 60, 72,
-                                         vt::ExerciseLibrary::kLongSeconds);
+                const auto longest = pr::ExerciseLibrary::makeDefaultSpec (
+                                         pr::ExerciseSpec::Kind::majorScale, 60, 72,
+                                         pr::ExerciseLibrary::kLongSeconds);
 
-                if (auto longest_chart = vt::ExerciseLibrary::buildChart (longest, error))
+                if (auto longest_chart = pr::ExerciseLibrary::buildChart (longest, error))
                 {
                     const auto startMs = juce::Time::getMillisecondCounterHiRes();
 
-                    const auto clickTrack = vt::ExerciseAudio::renderClickTrack (*longest_chart, longest, kDeviceRate);
-                    const auto guideTrack = vt::ExerciseAudio::renderGuideTone (*longest_chart, longest, kDeviceRate);
+                    const auto clickTrack = pr::ExerciseAudio::renderClickTrack (*longest_chart, longest, kDeviceRate);
+                    const auto guideTrack = pr::ExerciseAudio::renderGuideTone (*longest_chart, longest, kDeviceRate);
 
                     const auto elapsedMs = juce::Time::getMillisecondCounterHiRes() - startMs;
 
@@ -337,13 +337,13 @@ int main()
 
             // Long tones are re-struck, or the reference is gone by the time the
             // note gets hard to hold.
-            auto longSpec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::sustainedTone,
+            auto longSpec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::sustainedTone,
                                                                   60, 72);
-            auto longChart = vt::ExerciseLibrary::buildChart (longSpec, error);
+            auto longChart = pr::ExerciseLibrary::buildChart (longSpec, error);
 
             if (longChart != nullptr && ! longChart->getNotes().empty())
             {
-                const auto tones = vt::ExerciseAudio::renderGuideTone (*longChart, longSpec, kDeviceRate);
+                const auto tones = pr::ExerciseAudio::renderGuideTone (*longChart, longSpec, kDeviceRate);
                 const auto& note = longChart->getNotes().front();
                 const auto lastQuarter = note.startSeconds + note.durationSeconds * 0.75;
 

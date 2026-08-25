@@ -39,9 +39,10 @@
 #include <memory>
 #include <vector>
 
+#include "../app/Instrument.h"
 #include "../chart/Chart.h"
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -49,6 +50,7 @@ struct ExerciseSpec
 {
     enum class Kind
     {
+        //== Voice (and usable by any pitched instrument) ======================
         sustainedTone,      ///< long tones on one pitch — breath support
         majorScale,         ///< up and back down
         minorScale,         ///< natural minor
@@ -58,10 +60,34 @@ struct ExerciseSpec
         fiveNoteRun,        ///< 1-2-3-2-1, transposing up — the classic warm-up
         fifthLeaps,         ///< 1-5-1, transposing up
         octaveLeaps,        ///< 1-8-1, range work
-        intervalDrill       ///< every interval in turn, root-interval-root
+        intervalDrill,      ///< every interval in turn, root-interval-root
+
+        //== Guitar ============================================================
+        pentatonicBoxRun,   ///< two octaves of minor pentatonic, box position
+        spiderWalk,         ///< 1-2-3-4 chromatic, shifting up a tone each pass
+        powerRiff,          ///< root-root-5th-octave gallop, the riff skeleton
+
+        //== Bass ==============================================================
+        bassOctaveRiff,     ///< root-octave-fifth groove figure
+        walkingBass,        ///< 1-3-5-6 quarters, climbing a fourth each pass
+
+        //== Piano =============================================================
+        albertiFigure,      ///< 1-5-3-5 broken-chord accompaniment
+        scaleInThirds,      ///< the classic third-sequence diatonic run
+
+        //== Drums (rhythm-only: onset-detected, unpitched) ====================
+        singleStrokeRoll,   ///< R L R L, even eighths
+        doubleStrokeRoll,   ///< RR LL RR LL, the bounce builder
+        paradiddle,         ///< RLRR LRLL — the rudiment everything borrows from
+        rockBeat            ///< kick/snare/hat line as a single playable lane
     };
 
     Kind kind = Kind::majorScale;
+
+    /** Which instrument the exercise is FOR. Decides the range the generator
+        may write into, the tempo default and whether a pitch reference makes
+        sense at all — set from the exercise's Definition, never guessed. */
+    InstrumentId instrument = InstrumentId::voice;
 
     /** Starting pitch. Everything is generated relative to this, so an exercise
         is transposed by changing one number — which is the point: singing a
@@ -110,8 +136,10 @@ public:
     struct Definition
     {
         ExerciseSpec::Kind kind;
+        InstrumentId instrument;
         const char* name;
         const char* purpose;        ///< what it is FOR, shown as a tooltip
+        const char* howTo;          ///< HOW to play it, shown before it starts
 
         /** The FEWEST repetitions that still makes it this exercise — one full
             pass of all twelve intervals, say. A length preset can only add to
@@ -122,6 +150,11 @@ public:
             the SAME pitch is the point — a long tone is about breath support,
             and walking it up the keyboard turns it into a different exercise. */
         int defaultTransposeStep;
+
+        /** Tempo this exercise is meant for, overriding the session default.
+            Zero keeps the caller's bpm — scales are speed-agnostic, a paradiddle
+            is not. */
+        int defaultBpm;
     };
 
     //== Length presets ========================================================
@@ -160,6 +193,12 @@ public:
 
     static juce::String getName (ExerciseSpec::Kind);
     static juce::String getPurpose (ExerciseSpec::Kind);
+
+    /** How the exercise is played, in plain words — the fingering, sticking or
+        breathing it is asking for. Shown before the exercise starts; an
+        instruction that arrives after the first attempt has already failed at
+        its one job. */
+    static juce::String getHowTo (ExerciseSpec::Kind);
 
     /** The chart JSON for a spec — schema 1.0, identical in shape to what the
         offline pipeline emits. Exposed separately from buildChart() so a
@@ -208,14 +247,24 @@ public:
 private:
     /** One generated event, before it becomes JSON. A rest carries a duration
         and nothing else — exercises need real silence between repetitions,
-        both to breathe and so the review can tell repetitions apart. */
+        both to breathe and so the review can tell repetitions apart.
+
+        `label` overrides the solfege/note-name syllable when non-null — drum
+        patterns label their hits R, L, K, S and H rather than with note names,
+        and no pitch-derived name would mean anything on a rudiment. */
     struct Event
     {
         int    semitoneOffset = 0;
         double beats = 1.0;
         int    phrase = 0;
         bool   rest = false;
+        const char* label = nullptr;
     };
+
+    /** MIDI range the spec's instrument allows, applied by buildChartJson's
+        whole-exercise shift (never a per-note clip). */
+    static int lowestMidiFor (const ExerciseSpec& spec);
+    static int highestMidiFor (const ExerciseSpec& spec);
 
     struct Pattern
     {
@@ -234,4 +283,4 @@ private:
     static juce::String intervalName (int semitones);
 };
 
-} // namespace vt
+} // namespace pr

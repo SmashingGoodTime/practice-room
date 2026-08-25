@@ -17,9 +17,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from vocalchart.chart import Chart, Contour, Note, Phrase
-from vocalchart.segment import build_note, build_phrase, get_field
-from vocalchart.ultrastar import (
+from practicechart.chart import Chart, Contour, Note, Phrase
+from practicechart.segment import build_note, build_phrase, get_field
+from practicechart.ultrastar import (
     DEFAULT_BPM_HEADER,
     beat_duration_seconds,
     beat_to_seconds,
@@ -46,7 +46,7 @@ def make_contour(rate_hz=100.0, start_seconds=0.0, frac_midi=None, confidence=No
     confidence = confidence if confidence is not None else [0.03, 0.05, 0.88, 0.92, 0.94]
     kwargs = {"rate_hz": rate_hz, "start_seconds": start_seconds,
               "frac_midi": frac_midi, "confidence": confidence}
-    from vocalchart.segment import build_contour_object
+    from practicechart.segment import build_contour_object
     return build_contour_object(**kwargs)
 
 
@@ -376,7 +376,7 @@ def test_round_trip_through_a_file(tmp_path):
     chart = sample_chart()
     path = tmp_path / "chart.ultrastar.txt"
     write_ultrastar(chart, str(path))
-    from vocalchart.ultrastar import merge_ultrastar_file_into_chart
+    from practicechart.ultrastar import merge_ultrastar_file_into_chart
     merged = merge_ultrastar_file_into_chart(chart, str(path))
     assert len(get_field(merged, "notes")) == 6
     assert get_field(merged, "contour") is get_field(chart, "contour")

@@ -26,7 +26,7 @@
 
 #include "LockFreeTypes.h"
 
-namespace vt
+namespace pr
 {
 
 class OneEuroFilter
@@ -133,4 +133,4 @@ private:
     bool   hasPrev = false;
 };
 
-} // namespace vt
+} // namespace pr

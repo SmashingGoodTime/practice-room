@@ -1,8 +1,9 @@
-# Vocal Trainer
+# Practice Room
 
-A vocal trainer for singers. It shows your sung pitch against the notes of a
-song, in real time, so you can see *where* you are flat or sharp rather than just being told
-that you are.
+A practice trainer for voice, guitar, bass, piano and drums. It shows what you played
+against the notes of a song, in real time, so you can see *where* you are flat or sharp
+rather than just being told that you are. Drums are unpitched, so they are detected by
+onset and scored purely on timing.
 
 ![Practising against a chart: target notes scrolling right to left, with the live sung pitch traced against them](docs/demo.gif)
 
@@ -139,8 +140,8 @@ Wayland compositor expect it to go through XWayland.
 
 ### Both platforms
 
-Build a single target instead of everything with `--target VocalTrainer_Standalone`
-or `--target vt_tests`.
+Build a single target instead of everything with `--target PracticeRoom_Standalone`
+or `--target pr_tests`.
 
 For a Debug build use `-DCMAKE_BUILD_TYPE=Debug` and a separate build directory
 (`build-debug`) — Ninja is single-config, so reusing one directory for both forces a full
@@ -149,22 +150,22 @@ reconfigure each time.
 ### Running it
 
 ```
-build\VocalTrainer_artefacts\Release\Standalone\Vocal Trainer.exe
+build\PracticeRoom_artefacts\Release\Standalone\Practice Room.exe
 ```
 
 On Linux there is no extension, and the space in the product name needs quoting:
 
 ```bash
-"./build/VocalTrainer_artefacts/Release/Standalone/Vocal Trainer"
+"./build/PracticeRoom_artefacts/Release/Standalone/Practice Room"
 ```
 
 On first launch, open **Options → Audio/MIDI Settings** and pick the input device and the
 mic channel. The app owns the audio device outright, and the choice is remembered between
-runs — on Linux in `~/.config/Vocal Trainer.settings`.
+runs — on Linux in `~/.config/Practice Room.settings`.
 
 On Linux the device layer is ALSA. Under PipeWire that works through its ALSA compatibility
 layer with nothing to configure — the app shows up as a normal capture client
-(`PipeWire ALSA [Vocal Trainer]`), so `pactl list source-outputs` is a quick way to confirm
+(`PipeWire ALSA [Practice Room]`), so `pactl list source-outputs` is a quick way to confirm
 the mic is genuinely open if the level meter looks wrong.
 
 **The toolbar shows only what applies right now.** With a chart loaded it is one row —
@@ -188,47 +189,49 @@ ctest --output-on-failure
 the `cmake` package.) Each runner is also an ordinary console app you can run on its own:
 
 ```
-build\vt_tests_artefacts\Release\vt_tests.exe
-build\vt_chart_tests_artefacts\Release\vt_chart_tests.exe
-build\vt_render_tests_artefacts\Release\vt_render_tests.exe
-build\vt_backing_tests_artefacts\Release\vt_backing_tests.exe
-build\vt_score_tests_artefacts\Release\vt_score_tests.exe
+build\pr_tests_artefacts\Release\pr_tests.exe
+build\pr_chart_tests_artefacts\Release\pr_chart_tests.exe
+build\pr_render_tests_artefacts\Release\pr_render_tests.exe
+build\pr_backing_tests_artefacts\Release\pr_backing_tests.exe
+build\pr_score_tests_artefacts\Release\pr_score_tests.exe
+build\pr_instrument_tests_artefacts\Release\pr_instrument_tests.exe
 ```
 
 ```bash
-build/vt_tests_artefacts/Release/vt_tests
-build/vt_chart_tests_artefacts/Release/vt_chart_tests
-build/vt_render_tests_artefacts/Release/vt_render_tests
-build/vt_backing_tests_artefacts/Release/vt_backing_tests
-build/vt_score_tests_artefacts/Release/vt_score_tests
+build/pr_tests_artefacts/Release/pr_tests
+build/pr_chart_tests_artefacts/Release/pr_chart_tests
+build/pr_render_tests_artefacts/Release/pr_render_tests
+build/pr_backing_tests_artefacts/Release/pr_backing_tests
+build/pr_score_tests_artefacts/Release/pr_score_tests
+build/pr_instrument_tests_artefacts/Release/pr_instrument_tests
 ```
 
-**One check in `vt_render_tests` fails until the Python venv exists** — `import: the
-vocalchart interpreter is discoverable` walks up from the executable looking for
+**One check in `pr_render_tests` fails until the Python venv exists** — `import: the
+practicechart interpreter is discoverable` walks up from the executable looking for
 `.venv/bin/python` (`.venv\Scripts\python.exe` on Windows). A clean clone with no venv
-reports 40/41 here, and that is the venv missing, not a broken build. See
+reports 41/42 here, and that is the venv missing, not a broken build. See
 [The offline pipeline](#the-offline-pipeline).
 
-`vt_tests` covers the DSP core (12 cases). `vt_chart_tests` covers chart parsing, the
+`pr_tests` covers the DSP core (12 cases). `pr_chart_tests` covers chart parsing, the
 time queries, octave folding, and chart editing round-tripped through the writer
-(66 checks) — and it parses the REAL `songs/synth-demo/chart.json`, so a schema drift
+(72 checks) — and it parses the REAL `songs/synth-demo/chart.json`, so a schema drift
 between the Python writer and the C++ reader fails there rather than on stage. Build a chart
-first or those checks skip. `vt_render_tests` renders components offscreen and counts pixels,
+first or those checks skip. `pr_render_tests` renders components offscreen and counts pixels,
 which is the only thing that catches "it computes correctly but you cannot see it". Set
-`VT_RENDER_DUMP_DIR` to a directory and it writes every frame it renders there as a PNG —
+`PR_RENDER_DUMP_DIR` to a directory and it writes every frame it renders there as a PNG —
 each theme, the keyboard, the transport strip — which is what to look at when one of its
 checks fails, or when a colour is being tuned:
 
 ```powershell
-$env:VT_RENDER_DUMP_DIR = "$env:TEMP\vt-frames"
-build\vt_render_tests_artefacts\Release\vt_render_tests.exe
+$env:PR_RENDER_DUMP_DIR = "$env:TEMP\pr-frames"
+build\pr_render_tests_artefacts\Release\pr_render_tests.exe
 ```
 
 ```bash
-VT_RENDER_DUMP_DIR=/tmp/vt-frames build/vt_render_tests_artefacts/Release/vt_render_tests
+PR_RENDER_DUMP_DIR=/tmp/pr-frames build/pr_render_tests_artefacts/Release/pr_render_tests
 ```
 
-`vt_score_tests` covers scoring and exercise generation (70 checks). Two of its cases guard
+`pr_score_tests` covers scoring and exercise generation (81 checks). Two of its cases guard
 bugs that would be **invisible while using the app** and would quietly teach you to sing
 worse:
 
@@ -239,7 +242,7 @@ worse:
   between notes reports a stepwise scale as flat *and* late on every note, which reads
   exactly like a latency bug and would be debugged in completely the wrong place.
 
-`vt_backing_tests` covers the `BackingPlayer` lifecycle. **It is the one test that crashes
+`pr_backing_tests` covers the `BackingPlayer` lifecycle. **It is the one test that crashes
 rather than fails when it catches its bug** — JUCE's resampler takes an integer divide by
 zero if the audio thread pulls it after `releaseResources()`, and a hardware fault cannot be
 turned into a failed assertion. Exit code `0xC0000094` from that runner means the guard in
@@ -247,6 +250,16 @@ turned into a failed assertion. Exit code `0xC0000094` from that runner means th
 buffers an exercise generates, because *which deck* each sound lands on is a pedagogical
 decision that fails silently: put the starting reference pitch on the guide deck and the app
 still works, you just lose your starting note the first time you turn the guide off.
+
+`pr_instrument_tests` covers the instrument profiles and the per-instrument exercises
+(96 checks). Same reasoning as the two above — a bad profile does not fail loudly, it
+produces a chart that looks plausible on the highway and is unusable for its instrument.
+It asserts that every profile contains its own default root, that each exercise generates
+inside its own instrument's range across the whole transposing climb, that drum charts
+carry no pitch reference and label their hits `R`/`L`/`K`/`S`/`H`, that the detector's
+search range reaches both the open E string on a bass and the top note of the profile it
+belongs to, and that the onset detector fires once per strike rather than once per sample
+of ringing tail.
 
 Python side:
 
@@ -258,7 +271,7 @@ cd python && ..\.venv\Scripts\python.exe -m pytest tests -q
 cd python && ../.venv/bin/python -m pytest tests -q
 ```
 
-Disable the C++ test targets entirely with `-DVT_BUILD_TESTS=OFF`.
+Disable the C++ test targets entirely with `-DPR_BUILD_TESTS=OFF`.
 
 ### Adding a song from an audio file (M3.5)
 
@@ -279,7 +292,7 @@ Video containers (`.mp4`, `.mkv`, …) work too; ffmpeg demuxes them first.
 The equivalent from a prompt, which also takes the options the button does not:
 
 ```bash
-vocalchart add-song "D:\music\Mr Brightside.mp3" --lyrics brightside.txt
+practicechart add-song "D:\music\Mr Brightside.mp3" --lyrics brightside.txt
 ```
 
 **Pass `--lyrics` whenever you have the text.** It is the single largest quality
@@ -319,8 +332,8 @@ Two things the highway does deliberately, which can look like bugs:
   singing a soprano line would see full marks with the trace nowhere near the bar, and
   would stop trusting the feedback.
 
-Every geometry and colour constant lives in `%APPDATA%\VocalTrainer\theme.json`
-(`~/.config/VocalTrainer/theme.json` on Linux) and hot-reloads within 250 ms — no rebuild
+Every geometry and colour constant lives in `%APPDATA%\PracticeRoom\theme.json`
+(`~/.config/PracticeRoom/theme.json` on Linux) and hot-reloads within 250 ms — no rebuild
 needed to tune the look.
 
 #### The piano keyboard down the left, in free sing
@@ -409,35 +422,35 @@ carries the signal in every theme, which is why hue was never allowed to be load
 
 **Load chart... opens in your song folder** with no path configured anywhere. It resolves,
 in order: the folder you last loaded a chart from, then the repo's own `songs/` directory
-found by walking up from the executable, then `%APPDATA%\VocalTrainer\songs`. That mirrors
+found by walking up from the executable, then `%APPDATA%\PracticeRoom\songs`. That mirrors
 `_default_library()` in the Python CLI, so the tool that *writes* a song and the app that
 *reads* it agree on where songs live without either naming a path. It is remembered in
-`%APPDATA%\VocalTrainer\VocalTrainer.settings` — never in serialised session state, because
+`%APPDATA%\PracticeRoom\PracticeRoom.settings` — never in serialised session state, because
 an absolute path baked into a saved session breaks permanently the day the library moves.
 
-On Linux the song-library fallback is `~/.config/VocalTrainer/songs` — `defaultLibraryRoot()`
+On Linux the song-library fallback is `~/.config/PracticeRoom/songs` — `defaultLibraryRoot()`
 asks for `userApplicationDataDirectory`, which JUCE maps to `~/.config`. The resolution
 order itself does not change.
 
-The settings file sits beside them, at `~/.config/VocalTrainer/VocalTrainer.settings` —
+The settings file sits beside them, at `~/.config/PracticeRoom/PracticeRoom.settings` —
 but **only because `AppSettings` overrides JUCE to put it there.** Left alone,
 `PropertiesFile::Options` on Linux ignores `userApplicationDataDirectory` and builds its
-path as `~/<folderName>`, which with `folderName = "VocalTrainer"` means a *visible*
-`~/VocalTrainer/` in the home directory while `theme.json` and `songs/` live under
-`~/.config/VocalTrainer/` — one app, two locations, one of them neither hidden nor
+path as `~/<folderName>`, which with `folderName = "PracticeRoom"` means a *visible*
+`~/PracticeRoom/` in the home directory while `theme.json` and `songs/` live under
+`~/.config/PracticeRoom/` — one app, two locations, one of them neither hidden nor
 XDG-conformant. So the Linux branch of the constructor derives the path from
 `userApplicationDataDirectory` instead. That also honours `XDG_CONFIG_HOME`, which a
 hardcoded `.config` would silently get wrong.
 
 **Upgrading moves the old file for you.** A settings file still at
-`~/VocalTrainer/VocalTrainer.settings` is migrated on first run, because changing the path
+`~/PracticeRoom/PracticeRoom.settings` is migrated on first run, because changing the path
 without moving it would silently orphan every stored setting — the app would come up with
 defaults and the old file would sit there with nothing pointing at it. The move only ever
 goes into an empty slot, so a file already at the new location wins, and the old directory
 is removed only when empty. Windows and macOS paths are untouched.
 
 Separately, the standalone wrapper keeps *its* state — the chosen audio device, the mic
-channel, window position — in `~/.config/Vocal Trainer.settings` (product name, with the
+channel, window position — in `~/.config/Practice Room.settings` (product name, with the
 space). That is JUCE's file, not this project's, which is why the two are named
 differently. Delete it to get the first-launch device prompt back.
 
@@ -521,16 +534,16 @@ kind of lie.
 
 | Option | Default | Effect |
 |---|---|---|
-| `VT_ENABLE_ASIO` | **OFF** | When ON, sets `JUCE_ASIO=1` and compiles ASIO support into the app. **Do not distribute a binary built with this ON** — see below. |
-| `VT_BUILD_TESTS` | ON | Builds the console test runners. |
+| `PR_ENABLE_ASIO` | **OFF** | When ON, sets `JUCE_ASIO=1` and compiles ASIO support into the app. **Do not distribute a binary built with this ON** — see below. |
+| `PR_BUILD_TESTS` | ON | Builds the console test runners. |
 
-### About `VT_ENABLE_ASIO`
+### About `PR_ENABLE_ASIO`
 
 Turning it **ON** gives the app direct low-latency access to the Apollo Twin X
 through its ASIO driver, instead of going through WASAPI. That is a real, audible improvement
 for live monitoring, and it is the reason the option exists. The ASIO SDK is bundled with
 JUCE 9 (since 8.0.11), so nothing needs to be downloaded — just reconfigure with
-`-DVT_ENABLE_ASIO=ON`.
+`-DPR_ENABLE_ASIO=ON`.
 
 It defaults to **OFF** for two reasons:
 
@@ -564,7 +577,7 @@ python3.11 -m venv .venv
 ```
 
 Python 3.12 also satisfies the `>=3.11,<3.13` floor if that is what the distro ships;
-3.11 is what has been run. The CLI then lives at `.venv/bin/vocalchart` — there is no need
+3.11 is what has been run. The CLI then lives at `.venv/bin/practicechart` — there is no need
 to activate the venv to use it.
 
 **`-v` reporting `cuda unavailable (ValueError); trying next` in the lyrics stage is
@@ -578,12 +591,12 @@ kind of change DESIGN.md:375 warns against.
 
 | | |
 |---|---|
-| `vocalchart add-song <audioFile>` | **everything**: one file in, a playable song folder out |
-| `vocalchart import-stems <stemDir> <songDir>` | same, from a real multitrack — **better, when you have one** |
-| `vocalchart separate <songDir>` | stage 0 only: `source.*` → `stems/vocals.wav` + `backing.wav` |
-| `vocalchart f0 / notes / lyrics <songDir>` | stages 1 / 2 / 3 on their own |
-| `vocalchart build <songDir>` | stages 0–5 over an existing song folder |
-| `vocalchart inspect <songDir>` | human summary of what came out, with a pitch sparkline |
+| `practicechart add-song <audioFile>` | **everything**: one file in, a playable song folder out |
+| `practicechart import-stems <stemDir> <songDir>` | same, from a real multitrack — **better, when you have one** |
+| `practicechart separate <songDir>` | stage 0 only: `source.*` → `stems/vocals.wav` + `backing.wav` |
+| `practicechart f0 / notes / lyrics <songDir>` | stages 1 / 2 / 3 on their own |
+| `practicechart build <songDir>` | stages 0–5 over an existing song folder |
+| `practicechart inspect <songDir>` | human summary of what came out, with a pitch sparkline |
 
 Every stage caches; `--force` recomputes, `-v` narrates.
 
@@ -634,10 +647,10 @@ Three things about that recipe are load-bearing:
   for the same reason.
 
 No NVIDIA GPU? Use `/whl/cpu` and `audio-separator[cpu]`; everything works, just
-slowly. Point `VOCALCHART_SEPARATOR_PYTHON` at a different interpreter to
-override discovery, and `VOCALCHART_SEPARATOR_MODELS` to move the 610 MB model
-cache out of `%LOCALAPPDATA%\VocalTrainer\separator-models` — on Linux that cache
-defaults to `~/.cache/VocalTrainer/separator-models`.
+slowly. Point `PRACTICECHART_SEPARATOR_PYTHON` at a different interpreter to
+override discovery, and `PRACTICECHART_SEPARATOR_MODELS` to move the 610 MB model
+cache out of `%LOCALAPPDATA%\PracticeRoom\separator-models` — on Linux that cache
+defaults to `~/.cache/PracticeRoom/separator-models`.
 
 **Expect this venv to land around 8 GB, not the ~3 GB the `.gitignore` guesses.** Step 1
 installs a complete CUDA **13** library set as torch 2.13.0's dependencies; step 2
@@ -679,7 +692,7 @@ LICENSE               MIT — this project's own source
 THIRD-PARTY.md        attribution for everything we depend on, and what you may redistribute
 LICENSING.md          licence decisions and the do-not-link list (read before adding a dep)
 songs/synth-demo/     the one bundled song — synthesised, no third-party rights
-src/                  C++ app source (namespace vt)
+src/                  C++ app source (namespace pr)
   AudioEngine.cpp       audio thread, lock-free queues, monitor + backing mix
   MainComponent.cpp     the UI shell
   app/AppSettings.cpp   PropertiesFile: song library root, remembered folders, monitor level
@@ -701,8 +714,8 @@ src/                  C++ app source (namespace vt)
   ui/ImportOverlayComponent.cpp  the "preparing your song" panel
   ui/ReviewOverlayComponent.cpp  the post-take review screen
   ui/ChartEditPanelComponent.cpp fix a word, a pitch or a timing by hand
-tests/test_pitch.cpp  pitch detector tests (vt_tests console app)
-tests/test_score.cpp  scoring + exercise generation (vt_score_tests)
+tests/test_pitch.cpp  pitch detector tests (pr_tests console app)
+tests/test_score.cpp  scoring + exercise generation (pr_score_tests)
 JUCE/                 JUCE 9.0.0 clone — gitignored, not a submodule
 .venv/                Python 3.11 venv for the offline pipeline — gitignored
 .venv-separate/       Python 3.11 venv holding torch + audio-separator — gitignored, ~8 GB
@@ -724,7 +737,7 @@ you out. [`THIRD-PARTY.md`](THIRD-PARTY.md) has the full detail.
    acceptance of the EULA. **An unregistered clone is AGPLv3**, and so is anything you build
    from it — our MIT grant does not change that.
 
-2. **Do not distribute a build made with `VT_ENABLE_ASIO=ON`.** The ASIO SDK is GPLv3 or
+2. **Do not distribute a build made with `PR_ENABLE_ASIO=ON`.** The ASIO SDK is GPLv3 or
    Steinberg-proprietary. Off by default, and it stays off in anything released here.
 
 3. **Charts you generate are derivative works of the songs they came from** — the aligned
@@ -732,5 +745,5 @@ you out. [`THIRD-PARTY.md`](THIRD-PARTY.md) has the full detail.
    exception, `songs/synth-demo/`, is synthesised here and carries no third-party rights.
 
 The separation model weights are also not redistributable. They download to
-`%LOCALAPPDATA%\VocalTrainer\separator-models` (`~/.cache/VocalTrainer/separator-models` on
+`%LOCALAPPDATA%\PracticeRoom\separator-models` (`~/.cache/PracticeRoom/separator-models` on
 Linux), outside the repo, so they cannot be committed by accident.

@@ -2,7 +2,7 @@
   ==============================================================================
 
     ImportOverlayComponent.h
-    Vocal Trainer — M3.5
+    Practice Room — M3.5
 
     Covers the highway while a song is being prepared.
 
@@ -26,7 +26,7 @@
 
 #include "Theme.h"
 
-namespace vt
+namespace pr
 {
 
 class ImportOverlayComponent final : public juce::Component
@@ -67,4 +67,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ImportOverlayComponent)
 };
 
-} // namespace vt
+} // namespace pr

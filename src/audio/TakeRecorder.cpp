@@ -1,6 +1,6 @@
 #include "TakeRecorder.h"
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -234,4 +234,4 @@ juce::String TakeRecorder::describeTake (const juce::File& takeFile)
     return text;
 }
 
-} // namespace vt
+} // namespace pr

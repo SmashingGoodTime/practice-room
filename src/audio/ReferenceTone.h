@@ -50,7 +50,7 @@
 #include <array>
 #include <atomic>
 
-namespace vt
+namespace pr
 {
 
 class ReferenceTone
@@ -150,4 +150,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReferenceTone)
 };
 
-} // namespace vt
+} // namespace pr

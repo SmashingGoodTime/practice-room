@@ -35,7 +35,7 @@
 
 #include "LockFreeTypes.h"
 
-namespace vt
+namespace pr
 {
 
 /** Hz -> fractional MIDI. Always smooth/compare in this (log) domain. */
@@ -363,4 +363,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PitchDetectorMPM)
 };
 
-} // namespace vt
+} // namespace pr

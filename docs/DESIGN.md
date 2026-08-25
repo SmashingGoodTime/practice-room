@@ -1,8 +1,98 @@
-# Vocal Trainer — Architecture & Implementation Design
+# Practice Room — Architecture & Implementation Design
 
 **Status:** Decided. Hand to engineering.
 **Target:** Windows 11 Home, UAD Apollo Twin X (Thunderbolt), solo developer.
-**Date:** 2026-08-01, revised 2026-08-06 (VST3 dropped — see below).
+**Date:** 2026-08-01, revised 2026-08-06 (VST3 dropped — see below), revised
+2026-08-24 (multi-instrument expansion — see below), revised 2026-08-25 (full
+rename to Practice Room, no migration from Vocal Trainer — see below).
+
+---
+
+> ### 2026-08-24 — MULTI-INSTRUMENT: PRACTICE ROOM
+>
+> The app was "Vocal Trainer"; it is now **Practice Room**, and it practises
+> voice, guitar, bass, piano and drums.
+>
+> **A SEPARATE APPLICATION, not a facelift (decided 2026-08-25).** The first
+> pass at this rename kept storage locations and internal identifiers so that
+> existing installs would carry their settings across. That was reversed: the
+> two are now distinct applications that happen to share an ancestor, and the
+> rename goes all the way down.
+>
+> | | was | is |
+> |---|---|---|
+> | Product / CMake target | `VocalTrainer` | `PracticeRoom` |
+> | `PLUGIN_CODE` | `Vtr1` | `Prm1` |
+> | C++ namespace | `vt` | `pr` |
+> | Test targets / CMake options | `vt_*` / `VT_*` | `pr_*` / `PR_*` |
+> | Python package | `vocalchart` | `practicechart` |
+> | Environment variables | `VOCALCHART_*` | `PRACTICECHART_*` |
+> | Settings, theme, takes, songs | `VocalTrainer/` | `PracticeRoom/` |
+>
+> **Nothing is migrated, and that is the decision.** Practice Room starts at
+> the new locations with defaults; an existing Vocal Trainer install keeps its
+> own folder untouched and goes on working beside it. The cost is one-off and
+> known: a returning user re-picks their audio device and re-tunes their
+> tolerances once. The alternative — two apps quietly sharing one settings file
+> and one song library — is the failure this avoids.
+>
+> `PLUGIN_CODE` matters more than it looks. The standalone wrapper derives the
+> name of its saved audio-device settings file from it, so leaving it at `Vtr1`
+> would have had both apps fighting over the same device file no matter what
+> else was renamed.
+>
+> One incidental reason `pr` and not `proom`: it is two characters, exactly
+> like `vt`, so the swap moved no aligned comment block or column-aligned
+> initialiser anywhere in the tree.
+>
+> The expansion leans on the decision this document already made twice — that an
+> exercise IS a chart, and that everything downstream works on fractional MIDI
+> against time:
+>
+> * **Instrument = profile, not code path** (`src/app/Instrument.h`). A profile
+>   carries the practice MIDI range, exercise-root menu bounds, tempo and
+>   tolerance defaults, and the pitch detector's free-play search range in Hz
+>   (a bass low E is 41 Hz — below the old 80 Hz floor).
+> * **Drums are the one structural exception.** Unpitched, so the MPM detector
+>   cannot say anything honest about them. When the selected instrument's
+>   profile is unpitched, `AudioEngine::setOnsetMode(true)` switches the worker
+>   to `OnsetDetector` (energy-flux attack detection with a ~96 ms voiced tail
+>   and a ~56 ms refractory gap). Active frames are reported as voiced AT THE
+>   TARGET NOTE, which makes chart, highway, scorer and review work unchanged:
+>   timing accuracy simply becomes what "in tune" measures.
+> * **New generated exercises** for guitar (pentatonic box run, spider walk,
+>   power riff), bass (octave riff, walking bass), piano (Alberti figure, scale
+>   in thirds) and drums (single strokes, double strokes, paradiddle, rock beat)
+>   join the voice set in one `ExerciseLibrary` table, each Definition naming its
+>   instrument. All single-line: the analysis is monophonic.
+> * **Every instrument can practise every chart** — and now each instrument can
+>   practise its OWN part. `practicechart build --part bass|drums` (and
+>   `add-song --part`) writes sibling charts next to chart.json, sharing the
+>   song folder and backing.wav:
+>     - `chart-bass.json`  — the bass line: HDemucs four-stem separation
+>       (torchaudio's bundled model; audio-separator has no multi-stem models)
+>       → `stems/bass.wav` → librosa.pyin at 35-300 Hz (SwiftF0 floors at
+>       46.9 Hz, below the open E string) → a dedicated monophonic segmenter.
+>       The part's stem doubles as the guide audio.
+>     - `chart-drums.json` — the drum hits as a RHYTHM-only chart on one lane
+>       (`x` marks each hit): HDemucs `stems/drums.wav` → onset times only,
+>       scored purely on timing by the app's onset mode. Ships an explicit
+>       RHYTHM_ONLY_CHART warning.
+>     - Guitar and piano parts cannot be isolated with available models; they
+>       practise the vocal melody (or any other chart) and are tracked with the
+>       wider per-instrument search margin.
+> * The exercise guide tone sounds like the instrument being practised:
+>   struck-string additive synthesis for voice/piano, Karplus-Strong plucked
+>   strings for guitar/bass (darker and longer for bass). Drums get no tone.
+> * Each note carries its syllable directly UNDER its bar on the highway, so
+>   reading words and reading pitch are one glance; the fixed lyric strip below
+>   remains as line-level context, enlarged. Note names on bars default larger.
+> * Every generated exercise now ships plain-words playing instructions
+>   (fingering/sticking/breathing), shown once when the exercise is first
+>   loaded and reachable from the overflow menu ("How to play this exercise").
+> * Instrument selection lives at the top of the Exercises menu and is persisted
+>   per install; selecting an instrument applies its tolerance defaults to the
+>   session.
 
 ---
 
@@ -57,14 +147,14 @@ The first version of this document justified the VST3 on transport sync: `juce::
 
 That analysis is still correct, and it is still the reason not to reach for Link, OSC or MIDI clock if the app ever needs to follow an external timeline. It stopped mattering because the app no longer needs song position from anywhere — it owns the transport.
 
-The other original argument was that a plugin sees the post-UAD-chain mic signal with no device contention. The standalone gets the same signal by opening the Apollo directly; the trade is that startup order now matters (Apollo and its console up before the app), which is noted under `VT_ENABLE_ASIO` in the README.
+The other original argument was that a plugin sees the post-UAD-chain mic signal with no device contention. The standalone gets the same signal by opening the Apollo directly; the trade is that startup order now matters (Apollo and its console up before the app), which is noted under `PR_ENABLE_ASIO` in the README.
 
 ### The second objection, and its answer
 
 **C++ GUI iteration is slow, and game feel needs dozens of tweak-look-tweak cycles.** True, and it is the most likely cause of project abandonment. Two mitigations, both mandatory:
 
 - A standalone app (~2 s launch, no host, no rescan).
-- Put **every** tuning constant — scroll rate, lookahead seconds, tolerance thresholds, colours, easing curves, bar geometry, gate thresholds — in `%APPDATA%\VocalTrainer\theme.json`, hot-reloaded by a `juce::FileChooser`-free `juce::Timer` polling the file's modification time at 4 Hz. Tuning the look then requires **zero rebuilds**. Budget half a day to build this in Milestone 1; it pays for itself in the first week.
+- Put **every** tuning constant — scroll rate, lookahead seconds, tolerance thresholds, colours, easing curves, bar geometry, gate thresholds — in `%APPDATA%\PracticeRoom\theme.json`, hot-reloaded by a `juce::FileChooser`-free `juce::Timer` polling the file's modification time at 4 Hz. Tuning the look then requires **zero rebuilds**. Budget half a day to build this in Milestone 1; it pays for itself in the first week.
 
 ### Explicitly rejected, with reasons
 
@@ -105,7 +195,7 @@ flowchart TB
         A13 -.->|"re-import after hand fixes"| A12
     end
 
-    subgraph LIB["SONG LIBRARY — %APPDATA%/VocalTrainer/songs/"]
+    subgraph LIB["SONG LIBRARY — %APPDATA%/PracticeRoom/songs/"]
         L1[("&lt;songId&gt;/chart.json")]
         L2[("&lt;songId&gt;/backing.wav")]
     end
@@ -179,11 +269,11 @@ An **optional** `tempoMap` is carried for bar-line rendering and future slow-dow
 
 ```jsonc
 {
-  "$schema": "https://vocaltrainer.local/schema/chart-1.0.json",
+  "$schema": "https://practiceroom.local/schema/chart-1.0.json",
   "schemaVersion": "1.0",
 
   "generator": {
-    "tool": "vocalchart",
+    "tool": "practicechart",
     "version": "0.1.0",
     "pitchModel": "swift-f0 0.1.2",
     "lyricSource": "forced-alignment",     // "forced-alignment" | "asr" | "manual" | "none"
@@ -262,17 +352,17 @@ An **optional** `tempoMap` is carried for bar-line rendering and future slow-dow
 - **`syllableRole`**: `melisma` means "same syllable continues onto this new note" — render a tie glyph (‿) and no new text. This is required because one syllable frequently spans several note events.
 - **A note may have `syllable: null`.** Whisper systematically deletes non-lexical vocables and backing vocals regardless of separation quality (arXiv:2506.15514). The word→note assignment **must** tolerate notes with no syllable rather than crashing or dropping the note. These are exactly the sustained held notes a vocal highway most wants to show.
 - **`contour` is the single best hedge in this format.** It sidesteps the entire "did I segment that portamento correctly" problem for the part of the UI where it matters most — render it as a faint ghost line behind the discrete note bars, and the user sees the reference singer's actual scoop and vibrato even where segmentation was ambiguous. Cost: ~17 KB per minute as JSON floats.
-- **Only `song.id` goes into the plugin's `AudioProcessorValueTreeState`.** The library root path lives in a `juce::PropertiesFile` under `File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("VocalTrainer")`. Absolute paths in plugin state get serialised into the `.als` and break permanently when the library moves.
+- **Only `song.id` goes into the plugin's `AudioProcessorValueTreeState`.** The library root path lives in a `juce::PropertiesFile` under `File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("PracticeRoom")`. Absolute paths in plugin state get serialised into the `.als` and break permanently when the library moves.
 
 ### Worked example — 6 notes with syllables
 
-`%APPDATA%\VocalTrainer\songs\amazing-grace-demo\chart.json` (abridged to the first phrase):
+`%APPDATA%\PracticeRoom\songs\amazing-grace-demo\chart.json` (abridged to the first phrase):
 
 ```json
 {
   "schemaVersion": "1.0",
   "generator": {
-    "tool": "vocalchart", "version": "0.1.0",
+    "tool": "practicechart", "version": "0.1.0",
     "pitchModel": "swift-f0 0.1.2",
     "lyricSource": "forced-alignment",
     "lyricModel": "stable-ts 2.19.1 / large-v3",
@@ -373,7 +463,7 @@ Note `id: 3` demonstrates the melisma case: "zing" is sustained across an E4→C
 
 ## 4. OFFLINE PIPELINE
 
-A standalone Python CLI (`vocalchart`) with **cached intermediates on disk**, each stage independently re-runnable. Chart prep is a once-per-song cost with expected interactive fixups, so caching matters more than throughput.
+A standalone Python CLI (`practicechart`) with **cached intermediates on disk**, each stage independently re-runnable. Chart prep is a once-per-song cost with expected interactive fixups, so caching matters more than throughput.
 
 ```
 songs/<songId>/
@@ -397,8 +487,8 @@ songs/<songId>/
 winget install --id Gyan.FFmpeg -e
 
 # 2. Create the venv
-py -3.11 -m venv D:\Codex\vocalchart\.venv
-D:\Codex\vocalchart\.venv\Scripts\Activate.ps1
+py -3.11 -m venv D:\Codex\practicechart\.venv
+D:\Codex\practicechart\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 
 # 3. Torch FIRST, from the CUDA 12.x index.
@@ -428,8 +518,8 @@ pip install "numpy>=2.1" "scipy>=1.13" "click>=8.1" "mir_eval>=0.8"
 > **Implemented 2026-08-04 — see §11.11 before following the recipe below.** The install
 > pins here are stale (`cu124` no longer carries torch 2.8.0, and `torchvision` must be
 > pinned alongside it or CUDA is silently lost), and torch now lives in its own
-> `.venv-separate` rather than the analysis venv. Driven from `vocalchart/separate.py` via
-> `vocalchart separate` / `add-song`, not from the shell.
+> `.venv-separate` rather than the analysis venv. Driven from `practicechart/separate.py` via
+> `practicechart separate` / `add-song`, not from the shell.
 
 ```powershell
 audio-separator source.mp3 `
@@ -439,7 +529,9 @@ audio-separator source.mp3 `
 
 BS-Roformer reaches ~12.9 dB vocal SDR versus htdemucs_ft's ~8.9–9.2 dB and Spleeter's ~5.9 dB. **But separation barely helps downstream:** measured ALT word error on Jam-ALT is 20.99% on the raw mix versus 21.08% separated — the artifacts eat the benefit. A **genuine isolated stem** drops it to 14.19%. The conclusion is blunt: if you can obtain or record a real vocal stem, that is worth more than any separator choice. Skip Stage 0 whenever possible.
 
-**Stage 1 — f0 extraction: SwiftF0.** 95,842 parameters, ONNX only (model vendored in the wheel — no TensorFlow, no torch requirement, trivial Windows install). ~132 ms per 5 s of audio on CPU (~38× realtime). Range 46.875–2093.75 Hz (G1–C7), covering the entire sung range. 91.80% harmonic-mean accuracy at 10 dB SNR — **12 points above CREPE** — with only 2.27 points degradation from clean audio (arXiv:2508.18440). Constrain to 60–1100 Hz for vocals. Output `f0.npz`: `{times, hz, confidence}` at a 16 ms hop.
+**Stage 0b — Part stems (2026-08-25, `--part bass|drums`).** The karaoke Roformer above is two-stem only and audio-separator 0.44.x has no multi-stem registry entries, so part charts separate their own stems with **torchaudio's bundled HDemucs** (`HDEMUCS_HIGH_MUSDB`), driven through `_sep_driver.py --engine demucs` in the same `.venv-separate`. It writes ONLY `stems/bass.wav` and `stems/drums.wav` (mono, own provenance file `.separated-parts.json`) — stage 0's vocals.wav/backing.wav are never touched. Inference runs in ~40 s chunks with a crossfaded seam, falling back to CPU on CUDA OOM (a full song does not fit a 4 GB card). First run downloads ~160 MB of weights.
+
+**Stage 1 — f0 extraction: SwiftF0.** 95,842 parameters, ONNX only (model vendored in the wheel — no TensorFlow, no torch requirement, trivial Windows install). ~132 ms per 5 s of audio on CPU (~38× realtime). Range 46.875–2093.75 Hz (G1–C7), covering the entire sung range. 91.80% harmonic-mean accuracy at 10 dB SNR — **12 points above CREPE** — with only 2.27 points degradation from clean audio (arXiv:2508.18440). Constrain to 60–1100 Hz for vocals. Output `f0.npz`: `{times, hz, confidence}` at a 16 ms hop. The BASS part uses librosa.pyin at 35–300 Hz instead (SwiftF0 floors above the open E string) into `cache/f0-bass.npz`; the DRUMS part skips pitch entirely for onset times into `cache/drums-onsets.json` — see `practicechart/parts.py`.
 
 **Stage 2 — Note segmentation. WRITE THIS YOURSELF.** This is the real work and it is a heuristics problem you should own. `crepe_notes` has the better published algorithm but depends on `madmom`, which is a hard Windows blocker and non-commercial licensed. Port the idea, not the dependency.
 
@@ -509,7 +601,7 @@ CPU-only is "start it and make coffee," not "painful" — and Stage 0 disappears
 
 ```cmake
 cmake_minimum_required(VERSION 3.22)
-project(VocalTrainer VERSION 0.1.0 LANGUAGES C CXX)
+project(PracticeRoom VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)                    # JUCE 9 baseline is 17; 20 costs nothing on MSVC 2022
 if (WIN32)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # static CRT
@@ -517,7 +609,7 @@ endif()
 
 add_subdirectory(JUCE)                        # git submodule, pinned to the 9.0.0 tag
 
-juce_add_plugin(VocalTrainer                  # STANDALONE ONLY — this is how JUCE builds a
+juce_add_plugin(PracticeRoom                  # STANDALONE ONLY — this is how JUCE builds a
     COMPANY_NAME              "SmashingGoodTime"   # standalone audio app. There is no plugin build.
     PLUGIN_MANUFACTURER_CODE  Sgtm            # PIN THESE. PLUGIN_CODE defaults to a random value
     PLUGIN_CODE               Vtr1            # that CHANGES EVERY CONFIGURE, and the standalone
@@ -530,11 +622,11 @@ juce_add_plugin(VocalTrainer                  # STANDALONE ONLY — this is how 
     NEEDS_MIDI_OUTPUT         FALSE
     IS_MIDI_EFFECT            FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
-    PRODUCT_NAME              "Vocal Trainer")
+    PRODUCT_NAME              "Practice Room")
 
-target_compile_definitions(VocalTrainer PUBLIC
+target_compile_definitions(PracticeRoom PUBLIC
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-    JUCE_ASIO=$<BOOL:${VT_ENABLE_ASIO}>       # default OFF; see the LICENSING section
+    JUCE_ASIO=$<BOOL:${PR_ENABLE_ASIO}>       # default OFF; see the LICENSING section
     JUCE_DISPLAY_SPLASH_SCREEN=0)
 ```
 
@@ -550,7 +642,7 @@ target_compile_definitions(VocalTrainer PUBLIC
 ### Bus layout — pass-through, zero latency
 
 ```cpp
-VocalTrainerProcessor::VocalTrainerProcessor()
+PracticeRoomProcessor::PracticeRoomProcessor()
   : AudioProcessor (BusesProperties()
         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
         .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
@@ -558,7 +650,7 @@ VocalTrainerProcessor::VocalTrainerProcessor()
     setLatencySamples (0);       // NEVER change this. See below.
 }
 
-bool VocalTrainerProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+bool PracticeRoomProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
     const auto in  = l.getMainInputChannelSet();
     const auto out = l.getMainOutputChannelSet();
@@ -993,7 +1085,7 @@ Build: CMake + JUCE 9 submodule; `FORMATS Standalone`; the full audio chain (HPF
 ### M2 — Offline pipeline v1 → `chart.json`
 **Effort: 2–3 evenings (~8 h).**
 Build: the Python CLI with cached stages; SwiftF0 extraction; **your own note segmenter** (the 10-step recipe in §4); `chart.json` writer; `chart.ultrastar.txt` writer; the `mir_eval` validation harness scored against 3 hand-made UltraStar charts. Lyrics deliberately deferred.
-**Done:** `vocalchart build songs/amazing-grace-demo` emits a `chart.json` whose note events visually match the reference vocal when overlaid in Sonic Visualiser, and whose COnP F-measure against a hand chart is above 0.70.
+**Done:** `practicechart build songs/amazing-grace-demo` emits a `chart.json` whose note events visually match the reference vocal when overlaid in Sonic Visualiser, and whose COnP F-measure against a hand chart is above 0.70.
 
 ### M3 — Note highway + full-song practice in the Standalone
 **Effort: one weekend (~14 h).**
@@ -1019,7 +1111,7 @@ Build: `stable-ts align()` stage; ASR fallback with your own RMS-VAD chunking; p
 Build: the two-threshold ramp with time integration; the three tolerance presets; 200 ms live / 400 ms review medians; phrase pass/fail at 0.45 excluding chart-unvoiced ticks; the post-take review screen (note blobs + instantaneous curve + ghost contour + per-note table + octave histogram + interval error grouping); **feedback fading at 67%**; take recording to disk so review survives a restart.
 **Done:** you finish a song, see a review screen that tells you something a voice teacher would say out loud, and can loop the worst phrase in one click. Fading mode hides the trace on ~1 phrase in 3.
 
-**Status (2026-08-05): mostly built.** `src/score/TakeScorer.{h,cpp}` implements the ramp, the time integration, the 200 ms trailing median, phrase pass/fail at 0.45 and the interval grouping; `src/ui/ReviewOverlayComponent` is the review screen; `src/audio/TakeRecorder` writes takes to `songs/<id>/takes/` with a JSON sidecar. Sung notes are recoloured on the highway by accuracy once they finish. 59 checks in `vt_score_tests` plus 4 pixel checks in `vt_render_tests`.
+**Status (2026-08-05): mostly built.** `src/score/TakeScorer.{h,cpp}` implements the ramp, the time integration, the 200 ms trailing median, phrase pass/fail at 0.45 and the interval grouping; `src/ui/ReviewOverlayComponent` is the review screen; `src/audio/TakeRecorder` writes takes to `songs/<id>/takes/` with a JSON sidecar. Sung notes are recoloured on the highway by accuracy once they finish. 59 checks in `pr_score_tests` plus 4 pixel checks in `pr_render_tests`.
 
 **Deliberately NOT done yet, and why:**
 - **Feedback fading at 67%.** The evidence for it is strong but it is a behaviour that hides information from the singer, and it should not be switched on before the scoring it depends on has been trusted by ear for a while. It is the next thing to build here.
@@ -1039,7 +1131,7 @@ Added 2026-08-05, alongside M6.
 - **Chart editing** (`ui/ChartEditPanelComponent`, `chart/ChartWriter`) is a deliberate narrowing of the "lyrics auto-only, zero manual correction" decision — not a reversal of it. That decision was right for the bulk of the work (hand-charting 21 songs is what kills projects like this), but §4's own numbers say the output is not always right: ~30% word error on sung vocals, and an F-measure target of 0.70 for the segmenter. The editor fixes only the three defects automatic charting actually produces — a wrong word (with phrase-level re-flow), a note an octave out, and a note slightly early or long. No piano roll, no drag-and-drop, no multi-select; anything more elaborate belongs in the UltraStar sidecar and a real editor.
   `Chart` gains a narrow mutation API. It is safe for the reason §5's threading note already gives — nothing outside the message thread holds a pointer into a Chart, and the one value the worker needs is re-read from an atomic every frame — and every edit function preserves the sorted and NON-OVERLAPPING invariants rather than trusting the caller. Because an edit can re-sort, note indices are not stable across edits; hold the `id`.
   `ChartWriter` re-reads the file and merges, so no unparsed field is lost. This matters more than it looks: a writer that serialised only the fields the C++ side reads would delete `$schema`, the whole `timing` block, `referenceAudioSha1`, the generator metadata and the contour the first time a user corrected one word, and the damage would not surface until the pipeline next ran.
-- **`app/AppSettings`** finally implements the `PropertiesFile` §3 asks for: the song library root, the remembered chooser folders, and the monitor level. The library root resolves as saved value → the repo's `songs/` found by walking up from the executable → `%APPDATA%/VocalTrainer/songs`, mirroring `_default_library()` in the Python CLI so both ends agree on where songs live with no path in either source.
+- **`app/AppSettings`** finally implements the `PropertiesFile` §3 asks for: the song library root, the remembered chooser folders, and the monitor level. The library root resolves as saved value → the repo's `songs/` found by walking up from the executable → `%APPDATA%/PracticeRoom/songs`, mirroring `_default_library()` in the Python CLI so both ends agree on where songs live with no path in either source.
 - **Toolbar** (2026-08-05). Chart mode had reached fourteen visible controls across two rows, three of which did nothing there. Three rules, in order of how much they bought: (1) controls that do not apply are **hidden, not disabled** — the free-sing Target and Free Sing go away in chart mode, because a permanently greyed control is a permanent question about something that is not available at all; (2) the two level **sliders** move behind a `Levels` call-out, since they are the widest controls in the app and are touched once a session, not once a phrase; (3) between-takes tools (`Add song...`, `Edit chart`, `Edit theme...`) move into one `...` menu. What is left fits on one row above ~700 px of window width, which is worth `controlsRow2Height` of highway on every frame. Hiding Free Sing forced the matching change in `AudioEngine`: a loaded chart's target now takes precedence over the Free Sing flag when constraining the τ search, so a toggle left on from an earlier session cannot silently disable octave-error protection with nothing on screen to explain the jumping trace.
 - **Monitor level.** The mic-to-output path is now a ramped gain rather than a clear(), capped at **+6 dB**. Not higher on purpose: this is a live path from a microphone to a speaker, and a monitor control with a lot of makeup gain is a feedback machine with a friendly label. Ramped per block because a step from 0 to the monitor gain is an audible click on every toggle.
 
@@ -1177,7 +1269,7 @@ consists of.
 |---|---|---|---|
 | **JUCE** | 9.0.0 (2026-07-21) | **AGPLv3 OR commercial** | ⚠️ Dual-licensed. **Take the free "Starter" tier** — perpetual, $0, covers revenue/funding up to **$20,000/yr**, **no splash-screen requirement** (dropped in JUCE 8). Requires registering a juce.com account and accepting the JUCE 9 EULA — an unregistered `git clone` is AGPL by default. https://juce.com/legal/juce-9-licence/ |
 | lunasvg | bundled (JUCE 9 dep) | MIT | New in JUCE 9's SVG parser. No obligation. |
-| **ASIO SDK** | bundled in JUCE since 8.0.11 | ⚠️ **GPLv3 or Steinberg proprietary** | **Only compiled when `JUCE_ASIO=1`** (`-DVT_ENABLE_ASIO=ON`, default OFF). For a personal, undistributed tool, GPLv3 obligations never trigger (no distribution = no copyleft). **If you ever distribute closed-source**, either leave it OFF (JUCE falls back to WASAPI) or obtain Steinberg's proprietary ASIO licence. This is the project's only copyleft edge. |
+| **ASIO SDK** | bundled in JUCE since 8.0.11 | ⚠️ **GPLv3 or Steinberg proprietary** | **Only compiled when `JUCE_ASIO=1`** (`-DPR_ENABLE_ASIO=ON`, default OFF). For a personal, undistributed tool, GPLv3 obligations never trigger (no distribution = no copyleft). **If you ever distribute closed-source**, either leave it OFF (JUCE falls back to WASAPI) or obtain Steinberg's proprietary ASIO licence. This is the project's only copyleft edge. |
 | MPM / NSDF pitch detector | — | **Your own code** | Written from McLeod & Wyvill (2005), referencing `sevagh/pitch-detection` (**MIT**). Reading and adapting MIT code is unambiguously safe. |
 | 1-Euro filter | — | **Your own code** | ~30 lines written from the CHI 2012 paper. Sidesteps any vendored-implementation licence question entirely. |
 | Okabe-Ito palette | — | n/a (facts) | Hex values are not copyrightable. |
@@ -1224,7 +1316,7 @@ consists of.
 
 ### Bottom line
 
-**There is no licensing blocker.** The app ships under JUCE's free commercial Starter tier with your own MPM implementation and your own 1-Euro filter — zero copyleft in the binary. The one live copyleft edge is the ASIO SDK, which matters only on distribution and is trivially avoided by leaving `VT_ENABLE_ASIO` OFF. Every GPL/AGPL/non-commercial component in the ecosystem lives in the offline Python tool, which is a separate process that never links against the app.
+**There is no licensing blocker.** The app ships under JUCE's free commercial Starter tier with your own MPM implementation and your own 1-Euro filter — zero copyleft in the binary. The one live copyleft edge is the ASIO SDK, which matters only on distribution and is trivially avoided by leaving `PR_ENABLE_ASIO` OFF. Every GPL/AGPL/non-commercial component in the ecosystem lives in the offline Python tool, which is a separate process that never links against the app.
 
 **Record this decision explicitly in the repo** (`LICENSING.md`), so a future contributor — or a future you at 1 a.m. — does not paste GPL Pascal from USDX or link `aubio` "just for the high-pass filter" and silently relicense the project.
 ---
@@ -1548,7 +1640,7 @@ Unity buries the singer's own voice and they end up listening to the record.
 
 ### 11.11 Stage 0 landed, plus "Add song..." (2026-08-04)
 
-Section 4's Stage 0 is implemented (`vocalchart/separate.py`), and the Standalone got an
+Section 4's Stage 0 is implemented (`practicechart/separate.py`), and the Standalone got an
 **Add song...** button that runs the whole pipeline on any audio file and loads the result.
 Four things about this differ from what section 4 assumed.
 
@@ -1605,7 +1697,7 @@ chain:
 ```
 WASAPIAudioIODevice::run
   -> AudioProcessorPlayer::audioDeviceIOCallbackWithContext
-  -> VocalTrainerProcessor::processBlock
+  -> PracticeRoomProcessor::processBlock
   -> BackingPlayer::renderInto
   -> AudioTransportSource::getNextAudioBlock
   -> ResamplingAudioSource::getNextAudioBlock +0x14d      <-- idiv r12d
@@ -1633,7 +1725,7 @@ before the lock also closes a second, quieter bug: `prepare()` used to reallocat
 and `referenceScratch` **outside** the lock, so a render already in flight could have the
 memory pulled out from under it.
 
-**Regression test:** `tests/test_backing.cpp` (`vt_backing_tests`) drives the sequence
+**Regression test:** `tests/test_backing.cpp` (`pr_backing_tests`) drives the sequence
 directly — prepare, load, play, `releaseResources()`, one more `renderInto`. With the guard
 removed the runner exits `0xC0000094`, the same code Windows logged; with it, 11 checks pass.
 A test that only *fails* would not have proved anything here.
@@ -1672,7 +1764,7 @@ matter more than any single item.
   record size+mtime fingerprints of their inputs and compare by EQUALITY (mtime
   ordering cannot catch a swap); ingested files are re-stamped after copy; the
   words cache also invalidates on a `--model` change, and notes.json on a
-  vocalchart version change.
+  practicechart version change.
 - **The CUDA→CPU whisper fallback could not catch the failure it exists for.**
   `transcribe()` is a lazy generator; the cudnn DLL failure fires on the first
   pull, which sat outside the retry loop, degrading to "charting without lyrics"

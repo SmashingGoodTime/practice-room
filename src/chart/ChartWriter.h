@@ -34,7 +34,7 @@
 
 #include "Chart.h"
 
-namespace vt
+namespace pr
 {
 
 class ChartWriter
@@ -65,4 +65,4 @@ private:
     static void mergeUnknownProperties (juce::DynamicObject& into, const juce::var& from);
 };
 
-} // namespace vt
+} // namespace pr

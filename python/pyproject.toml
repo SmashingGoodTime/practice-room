@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "vocalchart"
+name = "practicechart"
 version = "0.1.1"
-description = "Offline pipeline that turns a song into a vocal note chart (chart.json) for the Vocal Trainer app."
+description = "Offline pipeline that turns a song into a note chart (chart.json) for the Practice Room app: vocal melody, or an isolated bass or drum part."
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 license = { text = "MIT" }
@@ -20,7 +20,7 @@ keywords = ["pitch", "f0", "karaoke", "vocal", "ultrastar", "swift-f0"]
 #                  in a separate venv (.venv-separate) reached by subprocess: installing
 #                  torch here, after faster-whisper, is what produces the
 #                  "Could not locate cudnn_ops64_9.dll" failure in DESIGN.md:375.
-#                  See vocalchart/separate.py.
+#                  See practicechart/separate.py.
 #   basic-pitch  - frozen at 0.4.0; drags tensorflow<2.15.1 which forces numpy<2.
 #   madmom       - 2018 sdist, no wheels, needs MSVC, and is non-commercial licensed.
 #   crepe        - requires an undeclared TensorFlow.
@@ -48,13 +48,13 @@ dev = [
 ]
 
 [project.scripts]
-vocalchart = "vocalchart.cli:main"
+practicechart = "practicechart.cli:main"
 
 [tool.setuptools]
-packages = ["vocalchart"]
+packages = ["practicechart"]
 
 [tool.setuptools.package-data]
-vocalchart = ["py.typed"]
+practicechart = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

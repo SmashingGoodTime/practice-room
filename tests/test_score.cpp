@@ -66,7 +66,7 @@ namespace
     constexpr double kDt = 1.0 / kEstimateRate;
 
     /** A two-note chart, one second each, C4 then D4, with no gap. */
-    std::unique_ptr<vt::Chart> makeTwoNoteChart()
+    std::unique_ptr<pr::Chart> makeTwoNoteChart()
     {
         juce::var parsed;
         juce::JSON::parse (R"({
@@ -85,11 +85,11 @@ namespace
         })", parsed);
 
         juce::String error;
-        return vt::Chart::parse (parsed, error);
+        return pr::Chart::parse (parsed, error);
     }
 
     /** Feeds `seconds` of estimates, calling `pitchAt(t)` for each. */
-    void sing (vt::TakeScorer& scorer, double from, double to,
+    void sing (pr::TakeScorer& scorer, double from, double to,
                const std::function<float (double)>& pitchAt)
     {
         for (double t = from; t < to; t += kDt)
@@ -110,7 +110,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -137,7 +137,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -161,7 +161,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -186,7 +186,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -210,7 +210,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -236,7 +236,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -257,7 +257,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -286,7 +286,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -307,7 +307,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -340,7 +340,7 @@ int main()
     //==========================================================================
     {
         auto chart = makeTwoNoteChart();
-        vt::TakeScorer scorer;
+        pr::TakeScorer scorer;
         scorer.setChart (chart.get());
         scorer.setTolerances (25.0f, 100.0f);
         scorer.setMedianMs (200);
@@ -360,12 +360,12 @@ int main()
     // Every exercise must produce a parseable chart with notes in range.
     //==========================================================================
     {
-        for (const auto& def : vt::ExerciseLibrary::getAll())
+        for (const auto& def : pr::ExerciseLibrary::getAll())
         {
-            auto spec = vt::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72);
+            auto spec = pr::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72);
 
             juce::String error;
-            auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+            auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
             const bool ok = chart != nullptr && ! chart->isEmpty()
                               && chart->getLowestMidi()  >= 36
@@ -389,11 +389,11 @@ int main()
     // typo in the interval table, which would otherwise just look like a scale.
     //==========================================================================
     {
-        auto spec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::majorScale, 60, 120);
+        auto spec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::majorScale, 60, 120);
         spec.repeats = 1;
 
         juce::String error;
-        auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+        auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
         check (chart != nullptr, "major scale: parses", error);
 
@@ -431,10 +431,10 @@ int main()
     // — which is what makes the review's interval grouping legible.
     //==========================================================================
     {
-        auto spec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::intervalDrill, 60, 100);
+        auto spec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::intervalDrill, 60, 100);
 
         juce::String error;
-        auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+        auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
         check (chart != nullptr, "interval drill: parses", error);
 
@@ -468,10 +468,10 @@ int main()
     // silently deleted is a different exercise.
     //==========================================================================
     {
-        auto spec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::majorScale, 84, 100);
+        auto spec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::majorScale, 84, 100);
 
         juce::String error;
-        auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+        auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
         check (chart != nullptr && chart->getNotes().size() == 15 * (size_t) spec.repeats,
                "out-of-range root: whole scale survives",
@@ -488,14 +488,14 @@ int main()
     // strike and the singer would come in early by the length of it.
     //==========================================================================
     {
-        auto spec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::majorScale, 60, 60);
+        auto spec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::majorScale, 60, 60);
 
         juce::String error;
-        auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+        auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
-        const auto beat  = vt::ExerciseLibrary::beatSeconds (spec);
-        const auto ref   = vt::ExerciseLibrary::referencePitchSeconds (spec);
-        const auto lead  = vt::ExerciseLibrary::leadInSeconds (spec);
+        const auto beat  = pr::ExerciseLibrary::beatSeconds (spec);
+        const auto ref   = pr::ExerciseLibrary::referencePitchSeconds (spec);
+        const auto lead  = pr::ExerciseLibrary::leadInSeconds (spec);
 
         check (spec.referenceBeats > 0, "lead-in: an exercise starts with a reference pitch",
                juce::String (spec.referenceBeats) + " beats");
@@ -519,13 +519,13 @@ int main()
     // the whole warm-up into a key nobody asked for.
     //==========================================================================
     {
-        auto spec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::fiveNoteRun,
-                                                          60, 72, vt::ExerciseLibrary::kLongSeconds);
+        auto spec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::fiveNoteRun,
+                                                          60, 72, pr::ExerciseLibrary::kLongSeconds);
 
         juce::String error;
-        auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+        auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
-        const auto climb = vt::ExerciseLibrary::climbSteps (spec);
+        const auto climb = pr::ExerciseLibrary::climbSteps (spec);
 
         check (spec.repeats > climb + 1,
                "climb: more repetitions than the climb is tall, so it must turn round",
@@ -587,18 +587,18 @@ int main()
     {
         struct Case { int target; const char* name; };
 
-        for (const auto& c : { Case { vt::ExerciseLibrary::kShortSeconds,  "short" },
-                               Case { vt::ExerciseLibrary::kMediumSeconds, "medium" },
-                               Case { vt::ExerciseLibrary::kLongSeconds,   "long" } })
+        for (const auto& c : { Case { pr::ExerciseLibrary::kShortSeconds,  "short" },
+                               Case { pr::ExerciseLibrary::kMediumSeconds, "medium" },
+                               Case { pr::ExerciseLibrary::kLongSeconds,   "long" } })
         {
             bool allWithinRange = true;
             juce::String worst;
             double worstRatio = 1.0;
 
-            for (const auto& def : vt::ExerciseLibrary::getAll())
+            for (const auto& def : pr::ExerciseLibrary::getAll())
             {
-                const auto spec = vt::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72, c.target);
-                const auto seconds = vt::ExerciseLibrary::estimateDurationSeconds (spec);
+                const auto spec = pr::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72, c.target);
+                const auto seconds = pr::ExerciseLibrary::estimateDurationSeconds (spec);
 
                 // Half to double the target. The granularity is one repetition
                 // and one repetition of the interval drill is fifty seconds, so
@@ -627,15 +627,15 @@ int main()
         // And the presets are ordered, exercise by exercise.
         bool ordered = true;
 
-        for (const auto& def : vt::ExerciseLibrary::getAll())
+        for (const auto& def : pr::ExerciseLibrary::getAll())
         {
-            const auto shortSpec = vt::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72,
-                                                                         vt::ExerciseLibrary::kShortSeconds);
-            const auto longSpec  = vt::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72,
-                                                                         vt::ExerciseLibrary::kLongSeconds);
+            const auto shortSpec = pr::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72,
+                                                                         pr::ExerciseLibrary::kShortSeconds);
+            const auto longSpec  = pr::ExerciseLibrary::makeDefaultSpec (def.kind, 60, 72,
+                                                                         pr::ExerciseLibrary::kLongSeconds);
 
-            ordered = ordered && vt::ExerciseLibrary::estimateDurationSeconds (longSpec)
-                                   > vt::ExerciseLibrary::estimateDurationSeconds (shortSpec);
+            ordered = ordered && pr::ExerciseLibrary::estimateDurationSeconds (longSpec)
+                                   > pr::ExerciseLibrary::estimateDurationSeconds (shortSpec);
         }
 
         check (ordered, "length preset: long is longer than short, for every exercise");
@@ -646,13 +646,13 @@ int main()
     // the same TakeScorer that scores a song must score a generated warm-up.
     //==========================================================================
     {
-        auto spec = vt::ExerciseLibrary::makeDefaultSpec (vt::ExerciseSpec::Kind::majorScale, 60, 240);
+        auto spec = pr::ExerciseLibrary::makeDefaultSpec (pr::ExerciseSpec::Kind::majorScale, 60, 240);
         juce::String error;
-        auto chart = vt::ExerciseLibrary::buildChart (spec, error);
+        auto chart = pr::ExerciseLibrary::buildChart (spec, error);
 
         if (chart != nullptr)
         {
-            vt::TakeScorer scorer;
+            pr::TakeScorer scorer;
             scorer.setChart (chart.get());
             scorer.setTolerances (25.0f, 100.0f);
             scorer.setMedianMs (200);

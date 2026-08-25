@@ -1,6 +1,6 @@
 #include "BackingPlayer.h"
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -509,4 +509,4 @@ void BackingPlayer::renderInto (juce::AudioBuffer<float>& buffer) noexcept
     }
 }
 
-} // namespace vt
+} // namespace pr

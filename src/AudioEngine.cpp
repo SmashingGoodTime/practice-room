@@ -2,7 +2,7 @@
   ==============================================================================
 
     AudioEngine.cpp
-    Vocal Trainer — M1
+    Practice Room — M1
 
   ==============================================================================
 */
@@ -10,6 +10,7 @@
 #include "AudioEngine.h"
 #include "MainComponent.h"
 
+#include "dsp/OnsetDetector.h"
 #include "dsp/PitchDetectorMPM.h"
 #include "dsp/VoicingGate.h"
 
@@ -18,16 +19,12 @@
 #include <limits>
 #include <optional>
 
-namespace vt
+namespace pr
 {
 
 namespace
 {
     constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
-
-    // Free Sing search range (DESIGN.md §5).
-    constexpr float kFreeSingMinHz = 80.0f;
-    constexpr float kFreeSingMaxHz = 1100.0f;
 }
 
 //==============================================================================
@@ -45,7 +42,7 @@ class AudioEngine::AnalysisWorker final : public juce::Thread
 {
 public:
     explicit AnalysisWorker (AudioEngine& o)
-        : juce::Thread ("Vocal Trainer Analysis"), owner (o)
+        : juce::Thread ("Practice Room Analysis"), owner (o)
     {
     }
 
@@ -56,6 +53,7 @@ public:
         // only needs the window length.
         detector.prepare (kAnalysisWindow);
         gate.prepare (kAnalysisRate);
+        onsetDetector.prepare (kAnalysisRate);
 
         window.fill (0.0f);
         writeIndex = 0;
@@ -91,6 +89,34 @@ private:
         {
             window[(size_t) writeIndex] = chunk.data[i];
             writeIndex = (writeIndex + 1) % kAnalysisWindow;
+        }
+
+        //--------------------------------------------------------------------
+        // RHYTHM-ONLY MODE (drums). The pitch machinery is bypassed entirely:
+        // the onset detector reduces each hop to an energy transition, and an
+        // active hop is reported as voiced AT THE TARGET NOTE. Downstream —
+        // FIFO, highway, scorer, review — nothing changes; timing accuracy is
+        // simply what "in tune" measures here.
+        //--------------------------------------------------------------------
+        if (owner.onsetMode.load (std::memory_order_relaxed))
+        {
+            const bool active = onsetDetector.pushHop (chunk.data, n);
+
+            // With a chart loaded the editor publishes the active note's MIDI,
+            // which puts each hit on exactly the lane it was written on. Free
+            // play lands everything on a neutral middle line.
+            const float target = owner.chartTargetMidi.load (std::memory_order_relaxed);
+
+            PitchEstimate est;
+            est.hostSampleAtWindowCentre = chunk.hostSampleIndexOfFirst;
+            est.fracMidi = active ? (target >= 0.0f ? target : 60.0f) : kNaN;
+            est.clarity  = active ? 1.0f : 0.0f;
+            est.rmsDb    = juce::Decibels::gainToDecibels (
+                               juce::jmax (1.0e-6f,
+                                           std::sqrt (meanSquared (chunk.data, n))));
+
+            push (est);
+            return;
         }
 
         // The gate is driven per HOP, in order — it owns the RMS window, the
@@ -138,8 +164,12 @@ private:
             lastTuningHz = tuning;
         }
 
-        float minHz = kFreeSingMinHz;
-        float maxHz = kFreeSingMaxHz;
+        // Free-play search range, from the selected instrument's profile. The
+        // chart-informed constraint below overrides it whenever a chart is
+        // telling the detector where to look.
+        float minHz = owner.detectorMinHz.load (std::memory_order_relaxed);
+        float maxHz = juce::jmax (minHz * 2.0f,
+                                  owner.detectorMaxHz.load (std::memory_order_relaxed));
 
         // A loaded chart takes precedence over the manual target note AND over
         // Free Sing: it knows what the singer should be on at THIS instant,
@@ -153,16 +183,22 @@ private:
         // with nothing on screen to explain why the trace jumps an octave.
         const float chartTarget = owner.chartTargetMidi.load (std::memory_order_relaxed);
 
+        // The instrument's search margin around the target note: one octave
+        // for a voice, wider for the instruments that play melodies in other
+        // registers (a bass line under a vocal chart sits well over an octave
+        // down).
+        const float margin = owner.chartTargetMargin.load (std::memory_order_relaxed);
+
         if (chartTarget >= 0.0f)
         {
-            minHz = (float) fracMidiToHz (chartTarget - 12.0f, tuning);
-            maxHz = (float) fracMidiToHz (chartTarget + 12.0f, tuning);
+            minHz = (float) fracMidiToHz (chartTarget - margin, tuning);
+            maxHz = (float) fracMidiToHz (chartTarget + margin, tuning);
         }
         else if (! freeSing && owner.pTargetNote != nullptr)
         {
             const float target = owner.pTargetNote->load (std::memory_order_relaxed);
-            minHz = (float) fracMidiToHz (target - 12.0f, tuning);
-            maxHz = (float) fracMidiToHz (target + 12.0f, tuning);
+            minHz = (float) fracMidiToHz (target - margin, tuning);
+            maxHz = (float) fracMidiToHz (target + margin, tuning);
         }
 
         if (! juce::approximatelyEqual (minHz, lastMinHz) || ! juce::approximatelyEqual (maxHz, lastMaxHz))
@@ -244,10 +280,21 @@ private:
     }
 
     //==========================================================================
+    static float meanSquared (const float* x, int n) noexcept
+    {
+        double sum = 0.0;
+
+        for (int i = 0; i < n; ++i)
+            sum += (double) x[i] * (double) x[i];
+
+        return (float) (sum / (double) juce::jmax (1, n));
+    }
+
     AudioEngine& owner;
 
     PitchDetectorMPM detector;
     VoicingGate      gate;
+    OnsetDetector    onsetDetector;
 
     std::array<float, (size_t) kAnalysisWindow> window {};
     std::array<float, (size_t) kAnalysisWindow> linear {};
@@ -281,7 +328,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AudioEngine::createParameter
 
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { pidFreeSing, 1 },
-        "Free Sing",
+        "Free Play",
         true));
 
     layout.add (std::make_unique<juce::AudioParameterFloat> (
@@ -603,12 +650,12 @@ juce::AudioProcessorEditor* AudioEngine::createEditor()
     return new MainComponent (*this);
 }
 
-} // namespace vt
+} // namespace pr
 
 //==============================================================================
 // JUCE's standalone wrapper calls this to build the engine. The name is fixed
 // by juce_audio_plugin_client and cannot be changed.
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new vt::AudioEngine();
+    return new pr::AudioEngine();
 }

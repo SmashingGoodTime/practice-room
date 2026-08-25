@@ -39,7 +39,7 @@ __all__ = [
     "Chart",
 ]
 
-SCHEMA_URI = "https://vocaltrainer.local/schema/chart-1.0.json"
+SCHEMA_URI = "https://practiceroom.local/schema/chart-1.0.json"
 SCHEMA_VERSION = "1.0"
 
 NOTE_TYPES = ("normal", "golden", "freestyle", "rap", "breath")
@@ -101,7 +101,7 @@ def _round(value: Optional[float], digits: int) -> Optional[float]:
 class Generator:
     """Provenance. Which tools, which versions, produced this chart."""
 
-    tool: str = "vocalchart"
+    tool: str = "practicechart"
     version: str = "0.1.0"
     pitchModel: str = "swift-f0 0.1.2"
     lyricSource: str = "none"          # forced-alignment | asr | manual | none
@@ -123,7 +123,7 @@ class Generator:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Generator":
         return cls(
-            tool=d.get("tool", "vocalchart"),
+            tool=d.get("tool", "practicechart"),
             version=d.get("version", "0.1.0"),
             pitchModel=d.get("pitchModel", ""),
             lyricSource=d.get("lyricSource", "none"),

@@ -33,7 +33,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 struct TimelineMap
@@ -89,4 +89,4 @@ struct TimelineMap
     }
 };
 
-} // namespace vt
+} // namespace pr

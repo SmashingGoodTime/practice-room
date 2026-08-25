@@ -46,7 +46,7 @@
 #include "Theme.h"
 #include "../chart/Chart.h"
 
-namespace vt
+namespace pr
 {
 
 class ChartEditPanelComponent final : public juce::Component
@@ -151,4 +151,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChartEditPanelComponent)
 };
 
-} // namespace vt
+} // namespace pr

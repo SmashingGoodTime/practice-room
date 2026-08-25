@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -227,4 +227,4 @@ void ReferenceTone::renderInto (juce::AudioBuffer<float>& buffer) noexcept
     sounding.store (anyActive, std::memory_order_relaxed);
 }
 
-} // namespace vt
+} // namespace pr

@@ -1,6 +1,6 @@
 #include "ChartEditPanelComponent.h"
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -607,4 +607,4 @@ void ChartEditPanelComponent::resized()
     phraseEditor.setBounds (row);
 }
 
-} // namespace vt
+} // namespace pr

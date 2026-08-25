@@ -2,10 +2,10 @@
   ==============================================================================
 
     Theme.h
-    Vocal Trainer — M1
+    Practice Room — M1
 
     Every tunable visual / perceptual constant in the runtime lives here and is
-    loaded from  %APPDATA%/VocalTrainer/theme.json  at startup, then hot-reloaded
+    loaded from  %APPDATA%/PracticeRoom/theme.json  at startup, then hot-reloaded
     by polling the file's modification time at 4 Hz.
 
     WHY THIS EXISTS: C++ rebuild latency is the single biggest threat to this
@@ -29,7 +29,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -132,7 +132,18 @@ struct ThemeValues
 
     /** The name is drawn INSIDE the bar and shrinks to fit its height, down to
         a legibility floor. This is the size it takes when there is room. */
-    float noteNameHeightPx         = 11.0f;
+    float noteNameHeightPx         = 15.0f;
+
+    //== Syllables on the highway ==============================================
+    /** Each note's syllable drawn directly UNDER its bar, so reading the words
+        and reading the pitch are the same glance at the same place. The fixed
+        lyric strip below the highway remains as the line-level context; this is
+        the at-a-glance cue during the take. Off leaves the highway purely
+        geometric. */
+    bool  showSyllablesOnHighway   = true;
+
+    /** Text height of those syllables, when the bar has room beneath it. */
+    float syllableHeightPx         = 14.0f;
 
     /** An EXTRA suppression floor: no name on a bar narrower than this.
         Zero by default, because the highway now measures the name against the
@@ -313,7 +324,7 @@ juce::Colour lerpOklab (juce::Colour a, juce::Colour b, float t) noexcept;
 /**
     Owns the ThemeValues and keeps them in sync with theme.json.
 
-    Obtain it with juce::SharedResourcePointer<vt::Theme> — every holder sees the
+    Obtain it with juce::SharedResourcePointer<pr::Theme> — every holder sees the
     same instance and it is destroyed when the last holder goes away, which keeps
     the JUCE leak detector happy in a plugin (no process-lifetime singleton).
 
@@ -329,7 +340,7 @@ public:
     /** The current values. Message thread only. */
     const ThemeValues& get() const noexcept  { return values; }
 
-    /** %APPDATA%/VocalTrainer/theme.json */
+    /** %APPDATA%/PracticeRoom/theme.json */
     static juce::File getThemeFile();
 
     //== Presets ==============================================================
@@ -393,4 +404,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Theme)
 };
 
-} // namespace vt
+} // namespace pr

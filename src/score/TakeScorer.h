@@ -47,7 +47,7 @@
 
 #include "../chart/Chart.h"
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -360,4 +360,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TakeScorer)
 };
 
-} // namespace vt
+} // namespace pr

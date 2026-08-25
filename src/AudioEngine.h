@@ -2,7 +2,7 @@
   ==============================================================================
 
     AudioEngine.h
-    Vocal Trainer — M1
+    Practice Room — M1
 
     Three threads, two lock-free SPSC channels, zero locks in the audio path
     (DESIGN.md §5).
@@ -44,7 +44,7 @@
 #include "dsp/LockFreeTypes.h"
 #include "dsp/AnalysisChain.h"
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -63,7 +63,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override                       { return true; }
 
-    const juce::String getName() const override           { return "Vocal Trainer"; }
+    const juce::String getName() const override           { return "Practice Room"; }
     bool acceptsMidi() const override                     { return false; }
     bool producesMidi() const override                    { return false; }
     bool isMidiEffect() const override                    { return false; }
@@ -195,6 +195,48 @@ public:
         clarityThreshold.store (juce::jlimit (0.0f, 1.0f, t), std::memory_order_relaxed);
     }
 
+    /** RHYTHM-ONLY ANALYSIS (drums).
+
+        Switches the worker from pitch detection to ONSET detection: hits are
+        found in time and reported as frames voiced AT THE TARGET NOTE, so the
+        chart, highway and scorer all keep working unchanged — timing accuracy
+        simply becomes the accuracy being measured. The editor sets this when
+        the selected instrument's profile is unpitched, and clears it for every
+        pitched instrument. */
+    void setOnsetMode (bool shouldBeOn) noexcept
+    {
+        onsetMode.store (shouldBeOn, std::memory_order_relaxed);
+    }
+
+    bool getOnsetMode() const noexcept
+    {
+        return onsetMode.load (std::memory_order_relaxed);
+    }
+
+    /** The Free-Sing / no-chart search range for the pitch detector, in Hz,
+        from the selected instrument's profile. A bass low E is 41 Hz — under
+        the voice-era constant and simply invisible unless this follows the
+        instrument. */
+    void setDetectorRangeHz (float minHz, float maxHz) noexcept
+    {
+        detectorMinHz.store (juce::jlimit (20.0f, 20000.0f, minHz),
+                             std::memory_order_relaxed);
+        detectorMaxHz.store (juce::jlimit (20.0f, 20000.0f, maxHz),
+                             std::memory_order_relaxed);
+    }
+
+    /** How far ABOVE AND BELOW the chart's current note the pitch detector may
+        search, in semitones. +-12 (one octave, the historical constant) is right
+        for a voice, but a bassist practising a vocal melody sits one to two
+        octaves DOWN — outside the search window entirely, and therefore
+        invisible. The editor sets this from the instrument profile when the
+        instrument changes. */
+    void setChartTargetMarginSemitones (float margin) noexcept
+    {
+        chartTargetMargin.store (juce::jlimit (3.0f, 36.0f, margin),
+                                 std::memory_order_relaxed);
+    }
+
     //== Parameters ============================================================
     static constexpr const char* pidTargetNote = "targetNoteMidi";
     static constexpr const char* pidFreeSing   = "freeSingMode";
@@ -238,6 +280,10 @@ private:
     std::atomic<float>   chartTuningHz        { 440.0f };  // song.tuningHz; 440 == no chart
     std::atomic<bool>    monitorMic           { false };   // mic -> output
     std::atomic<float>   monitorGain          { 0.5f };    // linear, ~-6 dB
+    std::atomic<bool>    onsetMode            { false };   // drums: rhythm-only analysis
+    std::atomic<float>   detectorMinHz        { 80.0f };
+    std::atomic<float>   detectorMaxHz        { 1100.0f };
+    std::atomic<float>   chartTargetMargin    { 12.0f };   // semitones around the chart note
 
     /** Gain actually applied to the previous block, so the next one can ramp
         from it. AUDIO THREAD ONLY — it is the ramp's state, not a setting. */
@@ -255,4 +301,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AudioEngine)
 };
 
-} // namespace vt
+} // namespace pr

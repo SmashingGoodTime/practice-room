@@ -7,7 +7,7 @@
 #include <map>
 #include <utility>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -131,7 +131,7 @@ float TakeSummary::histogramBinCentreCents (int bin) noexcept
 juce::String TakeSummary::headline() const
 {
     if (! hasData)
-        return "No singing was picked up on this take. Check the input device and "
+        return "Nothing was picked up on this take. Check the input device and "
                "the level meter, then try again.";
 
     juce::String s;
@@ -140,14 +140,14 @@ juce::String TakeSummary::headline() const
 
     //-------------------------------------------------------------------------
     // Lead with the honest overall number, then IMMEDIATELY with the most
-    // actionable thing. A systematic direction is worth far more to a singer
-    // than a percentage: "you are singing flat" is a habit they can work on,
+    // actionable thing. A systematic direction is worth far more to a player
+    // than a percentage: "you play flat" is a habit they can work on,
     // where "82%" is a scoreboard.
     //-------------------------------------------------------------------------
-    s << "You were in tune for " << pct << "% of the time you were singing";
+    s << "You were in tune for " << pct << "% of the time you were playing";
 
     if (coverage < 0.6f)
-        s << ", and you sang " << juce::roundToInt (coverage * 100.0f)
+        s << ", and you played " << juce::roundToInt (coverage * 100.0f)
           << "% of the notes in the chart";
 
     s << ".";
@@ -193,7 +193,7 @@ juce::StringArray TakeSummary::observations() const
         if (std::abs (meanOnsetMs) > 80.0f)
             lines.add (juce::String ("Timing: you came in ") + juce::String (std::abs (onset))
                          + " ms " + (meanOnsetMs > 0 ? "LATE" : "EARLY")
-                         + " on average. Singers are usually late; listen to the note "
+                         + " on average. Players are usually late; listen to the note "
                            "before the one you keep missing.");
         else if (std::abs (meanOnsetMs) > 30.0f)
             lines.add (juce::String ("Timing: ") + juce::String (std::abs (onset)) + " ms "
@@ -204,10 +204,10 @@ juce::StringArray TakeSummary::observations() const
 
     //--------------------------------------------------------------- octave
     if (fractionOctaveShifted > 0.3f && dominantOctaveOffset != 0)
-        lines.add (juce::String ("You sang ") + juce::String (juce::roundToInt (fractionOctaveShifted * 100.0f))
+        lines.add (juce::String ("You played ") + juce::String (juce::roundToInt (fractionOctaveShifted * 100.0f))
                      + "% of this " + (dominantOctaveOffset < 0 ? "an octave down" : "an octave up")
                      + ". That is scored as correct, but the chart may simply be in the "
-                       "wrong range for your voice.");
+                       "wrong range for your instrument.");
 
     //------------------------------------------------------------ steadiness
     if (std::isfinite (meanSteadinessCents))
@@ -726,4 +726,4 @@ TakeSummary TakeScorer::buildSummary() const
     return out;
 }
 
-} // namespace vt
+} // namespace pr

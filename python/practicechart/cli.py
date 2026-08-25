@@ -1,14 +1,14 @@
-"""vocalchart - the offline chart-preparation CLI.
+"""practicechart - the offline chart-preparation CLI.
 
-    vocalchart add-song <audioFile>  EVERYTHING: one file in, a playable song out
-    vocalchart import-stems <dir>    same, from a multitrack folder (better)
+    practicechart add-song <audioFile>  EVERYTHING: one file in, a playable song out
+    practicechart import-stems <dir>    same, from a multitrack folder (better)
 
-    vocalchart separate <songDir>  stage 0 (vocal/instrumental split)
-    vocalchart f0       <songDir>  stage 1 only
-    vocalchart notes    <songDir>  stage 2 (segmentation)
-    vocalchart lyrics   <songDir>  stage 3 (word timing)
-    vocalchart build    <songDir>   stages 0-5 -> chart.json + chart.ultrastar.txt
-    vocalchart inspect  <songDir>   human summary of what came out
+    practicechart separate <songDir>  stage 0 (vocal/instrumental split)
+    practicechart f0       <songDir>  stage 1 only
+    practicechart notes    <songDir>  stage 2 (segmentation)
+    practicechart lyrics   <songDir>  stage 3 (word timing)
+    practicechart build    <songDir>   stages 0-5 -> chart.json + chart.ultrastar.txt
+    practicechart inspect  <songDir>   human summary of what came out
 
 Every stage caches to songs/<songId>/cache/ and is independently re-runnable;
 --force bypasses the cache, -v prints progress. Chart prep is a once-per-song
@@ -131,7 +131,7 @@ def _load_segmenter():
     except ImportError as exc:  # pragma: no cover - depends on sibling module
         raise click.ClickException(
             f"stage 2 (note segmentation) is unavailable: {exc}\n"
-            f"vocalchart.segment must provide segment_notes(f0, cfg) and SegmentConfig."
+            f"practicechart.segment must provide segment_notes(f0, cfg) and SegmentConfig."
         ) from exc
     return SegmentConfig, segment_notes
 
@@ -142,7 +142,7 @@ def _load_ultrastar_writer():
     except ImportError as exc:  # pragma: no cover - depends on sibling module
         raise click.ClickException(
             f"the UltraStar exporter is unavailable: {exc}\n"
-            f"vocalchart.ultrastar must provide write_ultrastar(chart, path)."
+            f"practicechart.ultrastar must provide write_ultrastar(chart, path)."
         ) from exc
     return write_ultrastar
 
@@ -164,7 +164,7 @@ def _write_notes_cache(path: Path, notes: list[Note], f0: F0Result) -> None:
     from .paths import atomic_write_text
 
     payload = {
-        "tool": "vocalchart",
+        "tool": "practicechart",
         "version": __version__,
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tuningHz": f0.tuning_hz,
@@ -180,12 +180,12 @@ def _write_notes_cache(path: Path, notes: list[Note], f0: F0Result) -> None:
 def _read_notes_cache(path: Path) -> list[Note]:
     payload = json.loads(path.read_text(encoding="utf-8"))
 
-    # A cache written by a different vocalchart is a different segmenter's
+    # A cache written by a different practicechart is a different segmenter's
     # output. Reusing it would pin the chart to old behaviour until --force;
     # raising lands in the caller's "resegmenting" path, which is the point.
     version = payload.get("version")
     if version != __version__:
-        raise RuntimeError(f"written by vocalchart {version}, this is {__version__}")
+        raise RuntimeError(f"written by practicechart {version}, this is {__version__}")
 
     return [Note.from_dict(n) for n in payload.get("notes", [])]
 
@@ -537,7 +537,7 @@ def _assemble_chart(
             vocalRangeMidi=None,
         ),
         generator=Generator(
-            tool="vocalchart",
+            tool="practicechart",
             version=__version__,
             pitchModel="swift-f0 0.1.2",
             lyricSource="none",     # overwritten by the caller once stage 3 ran
@@ -618,12 +618,12 @@ def _merged(ctx: click.Context, force: bool, verbose: bool) -> tuple[bool, bool]
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
-@click.version_option(__version__, prog_name="vocalchart")
+@click.version_option(__version__, prog_name="practicechart")
 @click.option("-v", "--verbose", is_flag=True, default=False, help="Print stage progress.")
 @click.option("-f", "--force", is_flag=True, default=False, help="Ignore caches and recompute.")
 @click.pass_context
 def main(ctx: click.Context, verbose: bool, force: bool) -> None:
-    """Turn a song into a vocal note chart.
+    """Turn a song into a note chart: vocal melody, or a bass or drum part.
 
     SONG_DIR is a songs/<songId>/ folder containing source.* and/or stems/vocals.wav.
     """
@@ -792,7 +792,91 @@ def _report_chart(song: SongPaths, chart: Chart, rep: Reporter) -> None:
         click.echo(f"wrote {song.chart_ultrastar_txt}")
     if chart.warnings:
         click.echo(click.style(f"{len(chart.warnings)} warning(s) - see "
-                               f"'vocalchart inspect {song.root}'", fg="yellow"))
+                               f"'practicechart inspect {song.root}'", fg="yellow"))
+
+
+def _report_part_chart(song: SongPaths, result: "PartChartResult", rep: Reporter) -> None:
+    """Same shape as _report_chart, for a part chart."""
+    rep.done(
+        songId=song.song_id,
+        songDir=str(song.root),
+        chart=str(result.chart_path),
+        notes=result.notes,
+        phrases=result.phrases,
+        warnings=1 if result.part == "drums" else 0,
+        lyricSource="none",
+        separator="htdemucs (torchaudio)",
+        durationSeconds=None,
+    )
+    if not rep.json_mode:
+        click.echo(f"wrote {result.chart_path} ({result.notes} notes, "
+                   f"{result.phrases} phrases)")
+
+
+# --------------------------------------------------------------------------- #
+# per-part pipeline (bass / drums)
+# --------------------------------------------------------------------------- #
+
+def _run_separate_parts(
+    song: SongPaths,
+    force: bool,
+    rep: "Reporter",
+    *,
+    python: Optional[str] = None,
+    cancel: Optional[Callable[[], bool]] = None,
+) -> bool:
+    """Stage 0b: HDemucs bass/drums stems. FATAL on failure - unlike the vocal
+    stage there is no degraded fallback that produces an honest part chart."""
+    from .separate import (SeparationCancelled, SeparationError, separate_parts)
+
+    rep.stage("separate-parts")
+    try:
+        result = separate_parts(song, force=force, python=python,
+                                progress=rep.say,
+                                on_percent=lambda pct, msg: rep.percent(pct, msg),
+                                cancel=cancel)
+    except SeparationCancelled as exc:
+        raise Cancelled(str(exc)) from exc
+    except SeparationError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    if result.skipped:
+        rep.log(f"stage 0b skipped: {result.reason}")
+    else:
+        rep.log(f"stage 0b done on {result.device}")
+    return not result.skipped
+
+
+def _pipeline_part(
+    song: SongPaths,
+    rep: Reporter,
+    *,
+    part: str,
+    force: bool,
+    phrase_gap: float,
+    separate: bool,
+    separator_python: Optional[str] = None,
+    cancel: Optional[Callable[[], bool]] = None,
+) -> "PartChartResult":
+    """Bass / drums path of the pipeline. Writes chart-<part>.json."""
+    from .parts import build_bass_part, build_drums_part
+
+    stop = cancel or (lambda: False)
+
+    # The backing track is what the player practises OVER, and every chart in
+    # the folder shares it. Produce it exactly as the vocal path does when it
+    # is not already there.
+    if separate and not song.backing_wav.exists():
+        _run_separate(song, force, rep, python=separator_python, cancel=stop)
+
+    _abort_if_cancelled(stop)
+    _run_separate_parts(song, force, rep, python=separator_python, cancel=stop)
+
+    _abort_if_cancelled(stop)
+    rep.stage("chart")
+
+    builder = build_bass_part if part == "bass" else build_drums_part
+    return builder(song, rep.say, force=force, phrase_gap=phrase_gap)
 
 
 def _separation_options(func):
@@ -801,7 +885,7 @@ def _separation_options(func):
     func = click.option("--separator-python", default=None,
                         help="python.exe of the venv holding audio-separator. "
                              "Defaults to ./.venv-separate, or "
-                             "$VOCALCHART_SEPARATOR_PYTHON.")(func)
+                             "$PRACTICECHART_SEPARATOR_PYTHON.")(func)
     func = click.option("--separator-model", default=None,
                         help="audio-separator checkpoint. Defaults to "
                              "BS-Roformer ep_317 (~12.9 dB vocal SDR).")(func)
@@ -819,9 +903,24 @@ def _lyric_options(func):
     return func
 
 
+def _part_option(func):
+    """--part, shared by build and add-song."""
+    return click.option("--part", default="voice",
+                        type=click.Choice(["voice", "bass", "drums"]),
+                        show_default=True,
+                        help="Which PART to chart. voice: the vocal melody "
+                             "(default, stages 0-5). bass: the bass line via an "
+                             "HDemucs stem + pyin -> chart-bass.json. drums: the "
+                             "drum hits as a rhythm-only chart -> "
+                             "chart-drums.json. Guitar and piano parts cannot be "
+                             "isolated with available models; use voice for those."
+                        )(func)
+
+
 @main.command("build")
 @_song_arg
 @_flags
+@_part_option
 @click.option("--phrase-gap", default=DEFAULT_PHRASE_GAP, show_default=True,
               help="Silence in seconds that starts a new phrase (provisional, "
                    "until forced alignment lands).")
@@ -837,11 +936,11 @@ def _lyric_options(func):
                    "separator running in its own venv.")
 @click.pass_context
 def cmd_build(ctx: click.Context, song_dir: str, force: bool, verbose: bool,
-              phrase_gap: float, no_ultrastar: bool, no_lyrics: bool,
+              part: str, phrase_gap: float, no_ultrastar: bool, no_lyrics: bool,
               model: str, no_separate: bool, separator_model: Optional[str],
               separator_python: Optional[str], progress_json: bool,
               cancel_file: Optional[Path]) -> None:
-    """Full pipeline - writes chart.json and chart.ultrastar.txt.
+    """Full pipeline - writes chart.json (or chart-<part>.json) + sidecars.
 
     Runs stage 0 (separation) automatically when the folder has a source
     recording but no vocal stem. Folders built by `import-stems` already have a
@@ -849,6 +948,17 @@ def cmd_build(ctx: click.Context, song_dir: str, force: bool, verbose: bool,
     """
     force, verbose = _merged(ctx, force, verbose)
     song = _resolve_song(song_dir)
+
+    if part != "voice":
+        rep = Reporter(["separate-parts", "chart"], json_mode=progress_json,
+                       verbose=verbose)
+        stop = _cancel_check(cancel_file)
+        result = _guard(rep, lambda: _pipeline_part(
+            song, rep, part=part, force=force, phrase_gap=phrase_gap,
+            separate=not no_separate, separator_python=separator_python,
+            cancel=stop))
+        _report_part_chart(song, result, rep)
+        return
 
     stages = ["f0", "notes", "chart"]
     separate = not no_separate and (song.source() is not None)
@@ -880,7 +990,7 @@ def cmd_inspect(ctx: click.Context, song_dir: str, width: int, ascii_only: bool)
     song = _resolve_song(song_dir)
     if not song.chart_json.exists():
         raise click.ClickException(
-            f"no chart at {song.chart_json} - run 'vocalchart build {song.root}' first."
+            f"no chart at {song.chart_json} - run 'practicechart build {song.root}' first."
         )
     chart = Chart.read_json(song.chart_json)
 
@@ -1058,7 +1168,7 @@ def cmd_separate(ctx: click.Context, song_dir: str, force: bool, verbose: bool,
     click.echo(f"  stems/vocals.wav  (charting source)")
     if result.instrumental is not None:
         click.echo(f"  backing.wav       (instrumental)")
-    click.echo(f"\nnext:  vocalchart build {song.root}")
+    click.echo(f"\nnext:  practicechart build {song.root}")
 
 
 def _run_lyrics(
@@ -1322,6 +1432,7 @@ def _ingest_audio(audio: Path, song: SongPaths, force: bool,
 @click.argument("song_dir", required=False,
                 type=click.Path(file_okay=False, path_type=Path))
 @_flags
+@_part_option
 @click.option("--id", "song_id", default=None,
               help="Folder name under the library. Default: a slug of the file name.")
 @click.option("--library", default=None, type=click.Path(file_okay=False, path_type=Path),
@@ -1346,7 +1457,7 @@ def _ingest_audio(audio: Path, song: SongPaths, force: bool,
                    "separator running in its own venv.")
 @click.pass_context
 def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
-                 force: bool, verbose: bool, song_id: Optional[str],
+                 force: bool, verbose: bool, part: str, song_id: Optional[str],
                  library: Optional[Path], lyrics_file: Optional[Path],
                  title: Optional[str], artist: Optional[str], phrase_gap: float,
                  no_ultrastar: bool, no_lyrics: bool, model: str, no_separate: bool,
@@ -1354,11 +1465,13 @@ def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
                  progress_json: bool, cancel_file: Optional[Path]) -> None:
     """One audio file in, a playable song folder out.
 
-        vocalchart add-song "D:\\music\\Mr Brightside.mp3"
+        practicechart add-song "D:\\music\\Mr Brightside.mp3"
 
     Creates songs/<slug>/, separates the recording into a vocal stem and an
     instrumental, tracks pitch, segments notes, transcribes lyrics and writes
-    chart.json - everything the plugin's Load chart... needs.
+    chart.json - everything the plugin's Load chart... needs. With --part bass
+    or --part drums it instead writes chart-bass.json / chart-drums.json for
+    that instrument's own part.
 
     Video containers (.mp4, .mkv, ...) are demuxed with ffmpeg first, so a rip
     can be dropped in directly.
@@ -1376,6 +1489,34 @@ def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
     root = Path(song_dir) if song_dir else (
         (Path(library) if library else _default_library()) / slug)
     song = SongPaths(root)
+
+    if part != "voice":
+        stages = ["ingest", "separate-parts", "chart"]
+        if not no_separate:
+            stages.insert(1, "separate")
+
+        rep = Reporter(stages, json_mode=progress_json,
+                       verbose=verbose or not progress_json)
+        stop = _cancel_check(cancel_file)
+
+        def run_part() -> Any:
+            from .parts import build_bass_part, build_drums_part  # noqa: F401
+
+            rep.stage("ingest", f"preparing {song.root.name}")
+            song.ensure_dirs()
+            _ingest_audio(audio_file, song, force, rep.say)
+
+            return _pipeline_part(song, rep, part=part, force=force,
+                                  phrase_gap=phrase_gap, separate=not no_separate,
+                                  separator_python=separator_python, cancel=stop)
+
+        result = _guard(rep, run_part)      # type: ignore[assignment]
+        _report_part_chart(song, result, rep)
+
+        if not progress_json:
+            click.echo(f"\nsong folder: {song.root}")
+            click.echo(f"load this in the plugin:  {result.chart_path}")
+        return
 
     stages = ["ingest", "f0", "notes", "chart"]
     if not no_separate:
@@ -1607,7 +1748,7 @@ def import_stems(ctx, stem_dir: Path, song_dir: Path, vocal_match: str,
     click.echo(f"  stems/vocals.wav  {len(vocal)/sr:6.1f}s   (charting source)")
     click.echo(f"  backing.wav       {mix.shape[1]/sr:6.1f}s   ({len(backing_files)} stems, "
                f"stereo, lead vocal excluded)")
-    click.echo(f"\nnext:  vocalchart build {song_dir}")
+    click.echo(f"\nnext:  practicechart build {song_dir}")
 
 
 def _read_mono(path: Path, target_sr: Optional[int] = None):

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -716,4 +716,4 @@ bool Chart::setPhraseText (int phraseIndex, const juce::String& text)
     return true;
 }
 
-} // namespace vt
+} // namespace pr

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace vt
+namespace pr
 {
 
 LyricStripComponent::LyricStripComponent (Theme& t)
@@ -70,7 +70,11 @@ void LyricStripComponent::paint (juce::Graphics& g)
         return;
 
     //--------------------------------------------------------------- layout
-    const auto fontHeight = juce::jlimit (13.0f, 30.0f, area.getHeight() * 0.62f);
+    // Generous on purpose. The strip is read WHILE singing, from a metre or
+    // two away, with the eyes splitting time between it and the highway — a
+    // 13 px lyric is a screen annotation; a 24-30 px one is readable without
+    // leaning in.
+    const auto fontHeight = juce::jlimit (16.0f, 44.0f, area.getHeight() * 0.78f);
 
     // Braces, not parentheses. `juce::Font font (juce::FontOptions (h));` is a
     // function declaration, not a variable — the most vexing parse.
@@ -157,4 +161,4 @@ void LyricStripComponent::paint (juce::Graphics& g)
     }
 }
 
-} // namespace vt
+} // namespace pr

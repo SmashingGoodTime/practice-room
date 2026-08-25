@@ -3,17 +3,11 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
 {
-    /** Singable MIDI range the exercise is kept inside. Matches the target-note
-        parameter's range in AudioEngine, so an exercise can never generate a
-        note the rest of the app refuses to represent. */
-    constexpr int kLowestMidi  = 36;
-    constexpr int kHighestMidi = 84;
-
     /** A guard, not a design limit: a spec asking for 60 repeats of a chromatic
         scale should produce a long exercise, not run the machine out of memory. */
     constexpr int kMaxNotes = 1200;
@@ -78,49 +72,207 @@ juce::String ExerciseLibrary::intervalName (int semitones)
 //==============================================================================
 std::vector<ExerciseLibrary::Definition> ExerciseLibrary::getAll()
 {
-    // Menu order: what you would actually do in a session. Breath first, then
-    // stepwise pitch, then leaps, then the two hardest accuracy tests last.
+    // Menu order within each instrument: what you would actually do in a
+    // session. Warm-up first, hardest last.
     return {
-        { ExerciseSpec::Kind::sustainedTone,   "Long tones",
+        //------------------------------------------------------------ voice
+        { ExerciseSpec::Kind::sustainedTone,   InstrumentId::voice,
+          "Long tones",
           "Breath support and steadiness. Hold each note dead still — the review "
-          "reports how far it wandered after the attack.", 4, 0 },
+          "reports how far it wandered after the attack.",
+          "Take a low breath (belly out, shoulders still) and sing ONE note, "
+          "dead even, for the whole eight counts. No swells, no vibrato pushing. "
+          "If it fades, push your belly out gently rather than squeezing the "
+          "throat. The four silent beats are a real breath: in through the nose, "
+          "low.", 4, 0, 0 },
 
-        { ExerciseSpec::Kind::fiveNoteRun,     "Five-note run (1-2-3-2-1)",
+        { ExerciseSpec::Kind::fiveNoteRun,     InstrumentId::voice,
+          "Five-note run (1-2-3-2-1)",
           "The standard warm-up. Walks up a semitone each time, so it finds the "
-          "edge of your comfortable range.", 5, 1 },
+          "edge of your comfortable range.",
+          "Sing do-re-mi-re-do on one breath, light and connected — think of "
+          "one long vowel with five pitches in it rather than five separate "
+          "notes. Each repeat sits one semitone higher; stop straining and let "
+          "it climb back down on its own.", 5, 1, 0 },
 
-        { ExerciseSpec::Kind::majorScale,      "Major scale",
+        { ExerciseSpec::Kind::majorScale,      InstrumentId::voice,
+          "Major scale",
           "Stepwise accuracy up and back down. The descent is where most singers "
-          "go flat.", 2, 1 },
+          "go flat.",
+          "One note per click, straight up then straight down. Listen hardest on "
+          "the way DOWN: descending lines drift flat because you stop supporting "
+          "as the line falls. Keep the same vowel throughout.", 2, 1, 0 },
 
-        { ExerciseSpec::Kind::minorScale,      "Natural minor scale",
+        { ExerciseSpec::Kind::minorScale,      InstrumentId::voice,
+          "Natural minor scale",
           "Same as the major scale, but the flattened 3rd, 6th and 7th are the "
-          "notes people habitually sing too high.", 2, 1 },
+          "notes people habitually sing too high.",
+          "Same plan as the major scale — one note per click, up and down — but "
+          "aim the flattened notes LOW on purpose. If they were drifting sharp "
+          "you would not notice; sing them deliberately small and let them land.",
+          2, 1, 0 },
 
-        { ExerciseSpec::Kind::pentatonicScale, "Major pentatonic",
+        { ExerciseSpec::Kind::pentatonicScale, InstrumentId::voice,
+          "Major pentatonic",
           "No semitone steps at all, so it isolates interval accuracy from "
-          "semitone tuning. A good first scale.", 2, 1 },
+          "semitone tuning. A good first scale.",
+          "do-re-mi-sol-la-do, one per click, up and back down. Every step is at "
+          "least a whole tone, so nothing needs careful squeezing — just place "
+          "each note confidently and listen to the gaps.", 2, 1, 0 },
 
-        { ExerciseSpec::Kind::majorArpeggio,   "Major arpeggio (1-3-5-8)",
+        { ExerciseSpec::Kind::majorArpeggio,   InstrumentId::voice,
+          "Major arpeggio (1-3-5-8)",
           "Leaps inside one chord. Trains hearing the next note before you sing "
-          "it rather than sliding up to find it.", 2, 1 },
+          "it rather than sliding up to find it.",
+          "Sing do-mi-sol-do and back down. HEAR the next note in your head "
+          "before you move to it, then jump straight there — no sliding up to "
+          "find it. Sliding is exactly the habit this drill exists to break.",
+          2, 1, 0 },
 
-        { ExerciseSpec::Kind::fifthLeaps,      "Fifth leaps (1-5-1)",
+        { ExerciseSpec::Kind::fifthLeaps,      InstrumentId::voice,
+          "Fifth leaps (1-5-1)",
           "The interval most used in melodies, and the one worth being exact on. "
-          "Rises a semitone each repeat.", 5, 1 },
+          "Rises a semitone each repeat.",
+          "Sing the bottom note, jump to the fifth, come home. Think of the top "
+          "note as arriving from above rather than being pushed up from below. "
+          "Each repeat moves up one semitone.", 5, 1, 0 },
 
-        { ExerciseSpec::Kind::octaveLeaps,     "Octave leaps (1-8-1)",
+        { ExerciseSpec::Kind::octaveLeaps,     InstrumentId::voice,
+          "Octave leaps (1-8-1)",
           "Range work. Scoring is octave-agnostic, so this is one exercise where "
-          "the display will tell you something the score cannot.", 3, 1 },
+          "the display will tell you something the score cannot.",
+          "Two full counts per note: low, high, low. Drop your jaw and lift your "
+          "cheeks for the top note instead of reaching your chin up at it. If "
+          "the top note cracks, sing quieter, not harder.", 3, 1, 0 },
 
-        { ExerciseSpec::Kind::intervalDrill,   "Interval drill (all 12)",
+        { ExerciseSpec::Kind::intervalDrill,   InstrumentId::voice,
+          "Interval drill (all 12)",
           "Every interval from a minor 2nd to an octave, back to the root each "
           "time. The review groups your errors by interval, so this is the "
-          "exercise that tells you which one to practise.", 1, 0 },
+          "exercise that tells you which one to practise.",
+          "Root, interval, root — for every interval up to an octave. Come all "
+          "the way back HOME before each new leap; the return is where you hear "
+          "whether the leap was true. Check the review afterwards: it ranks the "
+          "intervals you missed.", 1, 0, 0 },
 
-        { ExerciseSpec::Kind::chromaticScale,  "Chromatic scale",
+        { ExerciseSpec::Kind::chromaticScale,  InstrumentId::voice,
+          "Chromatic scale",
           "Every semitone. The hardest tuning test here — expect it to be ugly "
-          "the first few times.", 1, 1 }
+          "the first few times.",
+          "Every semitone, one per click, up then down. Small, even, unhurried — "
+          "each note only a hair from its neighbour. It will feel awkward at "
+          "first; that awkwardness IS the tuning work.", 1, 1, 0 },
+
+        //------------------------------------------------------------ guitar
+        { ExerciseSpec::Kind::pentatonicBoxRun, InstrumentId::guitar,
+          "Pentatonic box run",
+          "Two octaves of minor pentatonic in one position, up and back down. "
+          "The pattern every rock and blues lead lives inside — play it clean "
+          "before you play it fast.",
+          "Play it in one position — no shifting hands. One note per click, "
+          "alternate picking (down-up-down-up), fingers staying over their "
+          "frets. Let each note ring its full length; muted or choked notes are "
+          "the thing to fix before speed.", 2, 0, 84 },
+
+        { ExerciseSpec::Kind::spiderWalk,       InstrumentId::guitar,
+          "Spider walk (1-2-3-4)",
+          "All four fingers in sequence, shifting up a tone each pass and back. "
+          "The classic synchronisation drill: even pressure, even timing, no "
+          "rushing the shift.",
+          "Fingers 1-2-3-4 on four adjacent frets, one finger per fret, playing "
+          "in order. Keep each finger DOWN until the hand shifts. Every pass "
+          "moves up two frets, then walks back down. Slow and perfectly even "
+          "beats fast and lumpy — the metronome will tell you which you are.",
+          4, 2, 72 },
+
+        { ExerciseSpec::Kind::powerRiff,        InstrumentId::guitar,
+          "Power riff (root-5th-octave)",
+          "A galloping riff skeleton on one root. Trains picking accuracy and "
+          "palm-muted note separation — every note distinct, none ringing into "
+          "the next.",
+          "All down-strokes, palm resting lightly near the bridge so each note "
+          "stays short and separate. Root-root-fifth-octave-fifth-root, eighth "
+          "notes. The gaps between the notes matter as much as the notes — if "
+          "it blurs, mute harder.", 4, 0, 96 },
+
+        //------------------------------------------------------------ bass
+        { ExerciseSpec::Kind::bassOctaveRiff,   InstrumentId::bass,
+          "Octave riff (root-octave-fifth)",
+          "The groove figure underneath half of all bass playing. Trains landing "
+          "the octave leap cleanly without sliding into it.",
+          "Rest the thumb on the pickup and pull through — or use two fingers, "
+          "whichever your line uses. Play root, breathe, octave, fifth, breathe. "
+          "Land the octave WITHOUT a slide into it: lift, move, place, pluck. "
+          "Even tone both hands, every note the same volume.", 4, 0, 88 },
+
+        { ExerciseSpec::Kind::walkingBass,      InstrumentId::bass,
+          "Walking bass (1-3-5-6)",
+          "Even quarters through the chord tones, climbing a fourth each pass. "
+          "Trains the steady pulse a bass line exists to provide.",
+          "Four even quarters per bar: root-third-fifth-sixth. No note louder "
+          "than another, no rush into the bar line — the pulse IS the exercise. "
+          "Each repeat starts a fourth higher, so listen for the leap landing "
+          "exactly on beat one.", 4, 5, 80 },
+
+        //------------------------------------------------------------ piano
+        { ExerciseSpec::Kind::albertiFigure,    InstrumentId::piano,
+          "Alberti figure (1-5-3-5)",
+          "The broken-chord accompaniment pattern behind centuries of piano "
+          "music. Trains an even left-hand roll with the thumb landing exactly "
+          "on the beat.",
+          "Left hand: play bottom-highest-middle-highest (fingering 5-1-3-1) as "
+          "even eighths. The accent belongs nowhere — perfectly flat dynamics. "
+          "Each repeat changes the chord, so watch the lane for where the hand "
+          "moves next.", 4, 7, 66 },
+
+        { ExerciseSpec::Kind::scaleInThirds,    InstrumentId::piano,
+          "Scale in thirds",
+          "The diatonic third-sequence up and back down. The fingering workout: "
+          "where the thumb tucks decide whether it flows or stumbles.",
+          "Two-note pairs stepping up the scale — skip a third, step down, "
+          "repeat. Standard fingering: tuck the thumb under smoothly rather than "
+          "jerking the hand. Hands separately first if it stumbles, then "
+          "together.", 1, 2, 60 },
+
+        //------------------------------------------------------------ drums
+        { ExerciseSpec::Kind::singleStrokeRoll, InstrumentId::drums,
+          "Single strokes (R L R L)",
+          "Even alternating strokes. The metronome test for hands: every hit the "
+          "same volume and exactly on the grid, accents included by accident "
+          "only.",
+          "Alternate R-L-R-L in even eighths on a pad or snare. Matched grip, "
+          "wrist doing the work, sticks returning to the same low height after "
+          "every hit. Every stroke IDENTICAL: if you can hear accents, they are "
+          "accidents — kill them. Scored purely on timing.", 4, 0, 85 },
+
+        { ExerciseSpec::Kind::doubleStrokeRoll, InstrumentId::drums,
+          "Double strokes (RR LL)",
+          "Two clean strokes per hand before switching. Builds the rebound that "
+          "every fast rudiment borrows — the second note comes from the stick, "
+          "not from squeezing.",
+          "Two strokes per hand — RR LL RR LL in sixteenths. Let the stick "
+          "REBOUND for the second hit; do not muscle it. Start slow enough that "
+          "both notes of every pair are the same height and volume. Sixteenths "
+          "at this tempo are quick — get even before getting fast.", 4, 0, 76 },
+
+        { ExerciseSpec::Kind::paradiddle,       InstrumentId::drums,
+          "Paradiddle (RLRR LRLL)",
+          "The rudiment everything else borrows from. Watch the review's onset "
+          "spread: the two 'rr' doubles are where timing usually falls apart.",
+          "One paradiddle per bar-half: R L R R, L R L L, even eighths. Give a "
+          "small accent to the FIRST stroke of each group of four so the shape "
+          "stays audible. The doubles must be as wide and clean as the singles — "
+          "they are where the timing dies.", 4, 0, 72 },
+
+        { ExerciseSpec::Kind::rockBeat,         InstrumentId::drums,
+          "Rock beat (kick-snare-hat)",
+          "The standard groove as one playable line: kick on 1 and 3, snare on 2 "
+          "and 4, hats filling the eighths. Scored purely on WHEN each hit "
+          "lands.",
+          "Count out loud: \"1 & 2 & 3 & 4 &\". Kick on 1 and 3, snare on 2 and "
+          "4, hi-hat on every '&'. One microphone hears one line, so play it as "
+          "a LINE — kick where K shows, snare where S shows, hat where H shows. "
+          "Scored purely on when each hit lands.", 4, 0, 90 }
     };
 }
 
@@ -143,16 +295,44 @@ juce::String ExerciseLibrary::getPurpose (ExerciseSpec::Kind kind)
     return getDefinition (kind).purpose;
 }
 
+juce::String ExerciseLibrary::getHowTo (ExerciseSpec::Kind kind)
+{
+    return getDefinition (kind).howTo;
+}
+
+//==============================================================================
+int ExerciseLibrary::lowestMidiFor (const ExerciseSpec& spec)
+{
+    return Instruments::get (spec.instrument).lowestMidi;
+}
+
+int ExerciseLibrary::highestMidiFor (const ExerciseSpec& spec)
+{
+    return Instruments::get (spec.instrument).highestMidi;
+}
+
+//==============================================================================
 ExerciseSpec ExerciseLibrary::makeDefaultSpec (ExerciseSpec::Kind kind, int rootMidi, int bpm,
-                                              int targetSeconds)
+                                               int targetSeconds)
 {
     const auto def = getDefinition (kind);
+    const auto& profile = Instruments::get (def.instrument);
 
     ExerciseSpec spec;
     spec.kind          = kind;
-    spec.rootMidi      = juce::jlimit (kLowestMidi, kHighestMidi, rootMidi);
-    spec.bpm           = juce::jlimit (30, 200, bpm);
+    spec.instrument    = def.instrument;
+    spec.rootMidi      = juce::jlimit (profile.lowestMidi, profile.highestMidi, rootMidi);
+
+    // A rudiment has a tempo it is meant to teach at; the definition's bpm wins
+    // over whatever the session was last doing, because "the length preset asked
+    // for more repeats so the tempo moved" is never what anyone wanted.
+    spec.bpm           = juce::jlimit (30, 200, def.defaultBpm > 0 ? def.defaultBpm : bpm);
     spec.transposeStep = def.defaultTransposeStep;
+
+    // No pitch reference for an unpitched instrument: there is no note to ring,
+    // and a count-in is all a drum pattern needs.
+    if (! profile.pitched)
+        spec.referenceBeats = 0;
 
     // The definition's count is a FLOOR, not the answer: one pass of the interval
     // drill has to happen whatever length was asked for, and a "short" session
@@ -237,8 +417,8 @@ int ExerciseLibrary::climbSteps (const ExerciseSpec& spec)
     getMidiRange (flat, lowest, highest);
 
     const auto step     = std::abs (spec.transposeStep);
-    const auto headroom = spec.transposeStep > 0 ? kHighestMidi - highest
-                                                 : lowest - kLowestMidi;
+    const auto headroom = spec.transposeStep > 0 ? highestMidiFor (spec) - highest
+                                                 : lowest - lowestMidiFor (spec);
 
     return juce::jmax (0, juce::jmin (juce::jmax (0, headroom) / step,
                                       kMaxClimbSemitones / step,
@@ -430,12 +610,250 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 for (int interval = 1; interval <= 12; ++interval)
                 {
                     const auto phrase = beginPhrase ((spec.descending ? "Descending "
-                                                                     : "Ascending ")
-                                                       + intervalName (interval).toLowerCase());
+                                                                      : "Ascending ")
+                                                        + intervalName (interval).toLowerCase());
 
                     addNotes ({ 0, interval * sign, 0 }, 1.0, transposeFor (r), phrase);
                     addRest (2.0);
                 }
+            break;
+        }
+
+        //=====================================================================
+        // Guitar / bass / piano. All single-line: the analysis is monophonic,
+        // so a drill that asks for two notes at once would be scored against
+        // whichever one the detector happened to lock onto.
+        //=====================================================================
+        case ExerciseSpec::Kind::pentatonicBoxRun:
+        {
+            // Two octaves of MINOR pentatonic — the box shape every guitarist
+            // learns first, written out in semitones from the root.
+            const std::vector<int> up   { 0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24 };
+            const std::vector<int> down { 22, 19, 17, 15, 12, 10, 7, 5, 3, 0 };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto suffix = repeats > 1 ? " " + juce::String (r + 1) : juce::String();
+
+                addNotes (up, 1.0, transposeFor (r),
+                          beginPhrase ("Ascending" + suffix));
+                addNotes (down, 1.0, transposeFor (r),
+                          beginPhrase ("Descending" + suffix));
+                addRest (2.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::spiderWalk:
+        {
+            // One-2-3-4 per pass, the transpose machinery shifting the whole
+            // pattern up a tone each time and back down — which is exactly how
+            // the drill is practised on a fretboard.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Walk " + juce::String (r + 1));
+                addNotes ({ 0, 1, 2, 3 }, 1.0, transposeFor (r), phrase);
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::powerRiff:
+        {
+            // Root-root-fifth-octave-fifth-root, eighths: the skeleton of half
+            // of all riff-based playing, at a tempo that punishes sloppy
+            // picking rather than fast hands.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Riff " + juce::String (r + 1));
+                addNotes ({ 0, 0, 7 * sign, 12 * sign, 7 * sign, 0 }, 0.5,
+                          transposeFor (r), phrase);
+                addRest (1.5);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::bassOctaveRiff:
+        {
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Groove " + juce::String (r + 1));
+
+                // Root ... octave ... fifth, with the rests that give the
+                // figure its push — an octave leap landed ON the rest's edge
+                // is the whole trick being trained.
+                addNotes ({ 0 }, 1.0, transposeFor (r), phrase);
+                addRest (1.0);
+                addNotes ({ 12 * sign }, 1.0, transposeFor (r), phrase);
+                addNotes ({ 7 * sign }, 1.0, transposeFor (r), phrase);
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::walkingBass:
+        {
+            // Even quarters through 1-3-5-6; the default fifth-up transposition
+            // walks the exercise around the cycle the way a real line moves.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+                addNotes ({ 0, 4 * sign, 7 * sign, 9 * sign }, 1.0, transposeFor (r),
+                          phrase);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::albertiFigure:
+        {
+            // Bottom-highest-middle-highest, one chord per repeat; the default
+            // seventh-up transposition steps through I-V-VI-ish harmony the
+            // way the figure is drilled at a keyboard.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+                addNotes ({ 0, 7 * sign, 4 * sign, 7 * sign }, 0.5, transposeFor (r),
+                          phrase);
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::scaleInThirds:
+        {
+            // C-E D-F E-G F-A G-B A-C B-D, then back down — the sequence that
+            // makes the thumb tuck earn its keep.
+            const std::vector<int> up   { 0, 4, 2, 5, 4, 7, 5, 9, 7, 11, 9, 12, 11, 14 };
+            const std::vector<int> down { 13, 11, 9, 7, 5, 4, 2, 0 };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto suffix = repeats > 1 ? " " + juce::String (r + 1) : juce::String();
+
+                addNotes (up, 1.0, transposeFor (r),
+                          beginPhrase ("Ascending" + suffix));
+                addNotes (down, 1.0, transposeFor (r),
+                          beginPhrase ("Descending" + suffix));
+                addRest (2.0);
+            }
+            break;
+        }
+
+        //=====================================================================
+        // Drums. Unpitched: each hit lands on a FIXED lane chosen for display
+        // clarity (kick low, snare middle, hat high) and carries its own
+        // syllable label, because no note name means anything on a rudiment.
+        // The scorer only ever sees WHEN the frames went voiced, so scoring is
+        // pure timing by construction.
+        //=====================================================================
+        case ExerciseSpec::Kind::singleStrokeRoll:
+        {
+            static const char* const rl[] = { "R", "L" };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+
+                for (int i = 0; i < 8; ++i)
+                {
+                    Event e;
+                    e.semitoneOffset = -12;          // snare lane
+                    e.beats          = 0.5;
+                    e.phrase         = phrase;
+                    e.label          = rl[i % 2];
+                    pattern.events.push_back (e);
+                }
+
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::doubleStrokeRoll:
+        {
+            static const char* const hands[] = { "R", "R", "L", "L" };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+
+                // Four passes of RR LL per bar, so one bar is two full
+                // alternations and the hand switch happens on the beat, not
+                // buried inside it.
+                for (int i = 0; i < 16; ++i)
+                {
+                    Event e;
+                    e.semitoneOffset = -12;
+                    e.beats          = 0.25;
+                    e.phrase         = phrase;
+                    e.label          = hands[(i / 2) % 4];
+                    pattern.events.push_back (e);
+                }
+
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::paradiddle:
+        {
+            static const char* const para[] = { "R", "L", "R", "R", "L", "R", "L", "L" };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Paradiddle " + juce::String (r + 1));
+
+                for (const auto* hand : para)
+                {
+                    Event e;
+                    e.semitoneOffset = -12;
+                    e.beats          = 0.5;
+                    e.phrase         = phrase;
+                    e.label          = hand;
+                    pattern.events.push_back (e);
+                }
+
+                addRest (1.5);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::rockBeat:
+        {
+            // One bar of the standard groove as a SINGLE LINE, which is what
+            // one microphone can actually score: kick on 1 and 3, snare on 2
+            // and 4, hats on the off-beat eighths between them. Events are
+            // strictly sequential, so each gap becomes an explicit rest.
+            struct Hit { double beat; int lane; const char* label; };
+            static const Hit hits[]
+                { { 0.0, -24, "K" }, { 0.5, 0, "H" },
+                  { 1.0, -12, "S" }, { 1.5, 0, "H" },
+                  { 2.0, -24, "K" }, { 2.5, 0, "H" },
+                  { 3.0, -12, "S" }, { 3.5, 0, "H" } };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+
+                double previousBeat = 0.0;
+
+                for (const auto& h : hits)
+                {
+                    if (h.beat > previousBeat)
+                        addRest (h.beat - previousBeat);
+
+                    Event e;
+                    e.semitoneOffset = h.lane;
+                    e.beats          = 0.5;
+                    e.phrase         = phrase;
+                    e.label          = h.label;
+                    pattern.events.push_back (e);
+
+                    previousBeat = h.beat + 0.5;
+                }
+
+                addRest (1.0);   // one beat of silence after the bar line
+            }
             break;
         }
     }
@@ -468,17 +886,17 @@ juce::var ExerciseLibrary::buildChartJson (const ExerciseSpec& spec)
     const auto beat    = beatSeconds (spec);
 
     //-------------------------------------------------------------------------
-    // Shift the whole exercise into the singable range rather than clipping
-    // individual notes. A scale with its top three notes silently removed is a
-    // different exercise, and one the singer did not ask for.
+    // Shift the whole exercise into the instrument's practice range rather than
+    // clipping individual notes. A scale with its top three notes silently
+    // removed is a different exercise, and one the player did not ask for.
     //-------------------------------------------------------------------------
     int lowest = 0, highest = 0;
     getMidiRange (spec, lowest, highest);
 
     int rootMidi = spec.rootMidi;
 
-    if (highest > kHighestMidi) rootMidi -= (highest - kHighestMidi);
-    if (lowest  < kLowestMidi)  rootMidi += (kLowestMidi - lowest);
+    if (highest > highestMidiFor (spec)) rootMidi -= (highest - highestMidiFor (spec));
+    if (lowest  < lowestMidiFor (spec))  rootMidi += (lowestMidiFor (spec) - lowest);
 
     juce::Array<juce::var> notesArray;
     juce::Array<juce::var> phrasesArray;
@@ -529,8 +947,9 @@ juce::var ExerciseLibrary::buildChartJson (const ExerciseSpec& spec)
         note->setProperty ("midi", midi);
         note->setProperty ("centsOffset", 0.0);
         note->setProperty ("type", "normal");
-        note->setProperty ("syllable", spec.useSolfege ? solfegeFor (e.semitoneOffset)
-                                                       : noteNameFor (midi));
+        note->setProperty ("syllable", e.label != nullptr ? juce::String (e.label)
+                            : spec.useSolfege             ? solfegeFor (e.semitoneOffset)
+                                                          : noteNameFor (midi));
         note->setProperty ("syllableRole", "wordStart");
         note->setProperty ("phraseId", e.phrase);
         note->setProperty ("confidence", 1.0);
@@ -617,4 +1036,4 @@ std::unique_ptr<Chart> ExerciseLibrary::buildChart (const ExerciseSpec& spec, ju
     return Chart::parse (buildChartJson (spec), error);
 }
 
-} // namespace vt
+} // namespace pr

@@ -18,7 +18,7 @@
     need editing by hand.
 
     THREADING: message thread only, same as Theme. Obtain it with
-    juce::SharedResourcePointer<vt::AppSettings> so every holder sees one
+    juce::SharedResourcePointer<pr::AppSettings> so every holder sees one
     instance and it dies with the last holder (no process-lifetime singleton,
     which would trip the JUCE leak detector).
 
@@ -31,7 +31,7 @@
 
 namespace juce { class AudioProcessor; }
 
-namespace vt
+namespace pr
 {
 
 class AppSettings final
@@ -46,11 +46,11 @@ public:
         RESOLUTION ORDER, and the reason for it:
           1. a root the user has explicitly chosen (setSongLibraryRoot)
           2. `songs/` in the repo, found by walking UP from the executable
-          3. %APPDATA%/VocalTrainer/songs
+          3. %APPDATA%/PracticeRoom/songs
 
         Step 2 is what makes "Load chart..." land somewhere useful with nothing
         configured and nothing hardcoded. It mirrors `_default_library()` in
-        python/vocalchart/cli.py, which prefers the repo's own songs/ when it
+        python/practicechart/cli.py, which prefers the repo's own songs/ when it
         exists — so the CLI writes a song and the plugin looks for it in the
         same place, without either end naming a path.
 
@@ -74,7 +74,7 @@ public:
 
     //== Recorded takes ========================================================
     /** takes/ inside the song's own folder, so a take travels with the song it
-        belongs to. Falls back to %APPDATA%/VocalTrainer/takes/<songId> when the
+        belongs to. Falls back to %APPDATA%/PracticeRoom/takes/<songId> when the
         song folder is not writable (a read-only library on a NAS, say).
         Creates whichever it returns. */
     juce::File getTakesDirectory (const juce::File& songDirectory,
@@ -134,6 +134,13 @@ public:
     void setExerciseLengthSeconds (int seconds);
 
     //==========================================================================
+    /** The selected instrument, by profile name ("Voice", "Guitar", ...).
+        Persisted because it is about the player rather than about a session:
+        a bassist opens this app to practise bass, every time. */
+    juce::String getInstrument() const;
+    void setInstrument (const juce::String& name);
+
+    //==========================================================================
     /** Flushes to disk. juce::PropertiesFile autosaves on a timer as well, but
         an explicit save at a natural boundary means a crash mid-song does not
         lose the setting the user just changed. */
@@ -161,4 +168,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AppSettings)
 };
 
-} // namespace vt
+} // namespace pr

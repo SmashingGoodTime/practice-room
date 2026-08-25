@@ -2,7 +2,7 @@
   ==============================================================================
 
     MainComponent.cpp
-    Vocal Trainer — M1
+    Practice Room — M1
 
   ==============================================================================
 */
@@ -27,7 +27,7 @@
 
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -72,10 +72,11 @@ namespace
     //== Exercise menu item ids ================================================
     // Disjoint ranges rather than one counter, so adding an exercise cannot
     // silently renumber the tempo items.
-    constexpr int kExerciseIdBase = 1;
-    constexpr int kRootIdBase     = 1000;
-    constexpr int kTempoIdBase    = 2000;
-    constexpr int kLengthIdBase   = 3000;
+    constexpr int kExerciseIdBase   = 1;
+    constexpr int kRootIdBase       = 1000;
+    constexpr int kTempoIdBase      = 2000;
+    constexpr int kLengthIdBase     = 3000;
+    constexpr int kInstrumentIdBase = 4000;
 
     const int kTempos[] = { 50, 60, 72, 84, 96, 112, 132 };
 
@@ -136,12 +137,16 @@ MainComponent::MainComponent (AudioEngine& p)
         highway.setSelectedNoteId (noteId);
     };
 
+    loadChartButton.setTooltip ("Load a chart to practise. Any instrument can play "
+                                "any chart: pitched instruments score pitch and "
+                                "timing, drums score timing only.");
     loadChartButton.onClick = [this] { openChartChooser(); };
     addAndMakeVisible (loadChartButton);
 
-    exerciseButton.setTooltip ("Scales, arpeggios and interval drills, generated on the "
-                              "spot. They score exactly like a song, so the review can "
-                              "tell you which interval you are weakest on.");
+    exerciseButton.setTooltip ("Scales, arpeggios, rudiments and interval drills for the "
+                               "selected instrument, generated on the spot. They score "
+                               "exactly like a song, so the review can tell you what to "
+                               "practise next.");
     exerciseButton.onClick = [this] { showExerciseMenu(); };
     addAndMakeVisible (exerciseButton);
 
@@ -236,7 +241,7 @@ MainComponent::MainComponent (AudioEngine& p)
     monitorToggle.setTooltip ("Hear your own microphone through this app, at the level "
                               "beside it. Off by default: the Apollo Console already "
                               "monitors at near-zero latency, so this would only add a "
-                              "delayed duplicate of your voice. Turning it off never "
+                              "delayed duplicate of your own sound. Turning it off never "
                               "affects the pitch display.");
     monitorToggle.setToggleState (settings->getMonitorEnabled(), juce::dontSendNotification);
     monitorToggle.onClick = [this] { pushMonitorLevel(); };
@@ -260,6 +265,19 @@ MainComponent::MainComponent (AudioEngine& p)
 
     levelsPanel.addAndMakeVisible (monitorToggle);
     levelsPanel.addAndMakeVisible (monitorLevel);
+
+    //------------------------------------------------------- exercise how-to
+    // A read-only multiline editor styled as a label. juce::Label is
+    // single-line by contract; instructions are not one line.
+    howToText.setMultiLine (true, false);
+    howToText.setReadOnly (true);
+    howToText.setInterceptsMouseClicks (false, false);
+    howToText.setScrollbarsShown (false);
+    howToText.setCaretVisible (false);
+    howToText.setBorder ({ 0, 0, 0, 0 });
+    howToText.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+    howToText.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+    howToPanel.addAndMakeVisible (howToText);
 
     // Push the remembered level in before anything can be heard.
     pushMonitorLevel();
@@ -325,7 +343,7 @@ MainComponent::MainComponent (AudioEngine& p)
     inputLatency.setNumDecimalPlacesToDisplay (0);
     inputLatency.setValue ((double) settings->getInputLatencyMs(),
                            juce::dontSendNotification);
-    inputLatency.setTooltip ("How late your voice reaches this app. Affects the mic trace "
+    inputLatency.setTooltip ("How late your sound reaches this app. Affects the mic trace "
                              "and your score, never the highway. Raise it if you are "
                              "scored late even after Output is right.");
     inputLatency.onValueChange = [this] { pushLatencyOffsets(); };
@@ -352,7 +370,7 @@ MainComponent::MainComponent (AudioEngine& p)
     pushLatencyOffsets();
 
     //--------------------------------------------------- recording / review
-    recordButton.setTooltip ("Record what you sing to a WAV in the song's takes/ folder, "
+    recordButton.setTooltip ("Record what you play to a WAV in the song's takes/ folder, "
                              "and start the song. Listening back is the one form of "
                              "feedback that cannot be wrong.");
     recordButton.onClick = [this] { toggleRecording(); };
@@ -406,7 +424,7 @@ MainComponent::MainComponent (AudioEngine& p)
         engine.getReferenceTone().strike (midi);
     };
 
-    titleLabel.setText ("Vocal Trainer", juce::dontSendNotification);
+    titleLabel.setText ("Practice Room", juce::dontSendNotification);
     titleLabel.setJustificationType (juce::Justification::centredLeft);
     addAndMakeVisible (titleLabel);
 
@@ -436,6 +454,12 @@ MainComponent::MainComponent (AudioEngine& p)
     applyTheme();
     suppressToleranceSync = false;   // from here on, a theme.json save is a deliberate act
 
+    // AFTER applyTheme() deliberately: the restored instrument decides the
+    // analysis mode and the detector's search range, and neither the theme nor
+    // the saved session should be allowed to leave the worker in voice mode
+    // under a bassist.
+    applyInstrument (settings->getInstrument());
+
     syncParametersToLane();
 
     engine.setGuiActive (true);
@@ -459,6 +483,7 @@ MainComponent::~MainComponent()
     // to be destroyed. Closing it here rather than leaving it to member order
     // also cancels its modal state, which would otherwise outlive the window.
     levelsCallout.reset();
+    howToCallout.reset();
 
     // Stop the import worker HERE rather than leaving it to member destruction
     // order. Its callbacks touch importOverlay and footerLabel, which are
@@ -535,8 +560,9 @@ void MainComponent::applyTheme()
     // LookAndFeel colour, which against this app's dark panel is close enough to
     // invisible that the two sliders would be unlabelled.
     outputLatencyCaption.setColour (juce::Label::textColourId, textColour);
-    inputLatencyCaption.setColour  (juce::Label::textColourId, textColour);
+    inputLatencyCaption.setColour (juce::Label::textColourId, textColour);
     latencyHint.setColour          (juce::Label::textColourId, dimColour);
+    howToText.setColour (juce::TextEditor::textColourId, textColour);
     latencyDriverButton.setColour  (juce::TextButton::buttonColourId, t.panel);
     latencyDriverButton.setColour  (juce::TextButton::textColourOffId, dimColour);
 
@@ -733,11 +759,13 @@ void MainComponent::resized()
         transportBar.setVisible (false);
     }
 
-    // The lyric strip sits BELOW the highway, in its own fixed band. It only
-    // takes space when there is text to show.
+    // The lyric strip sits BELOW the highway, in its own band. Taller than it
+    // used to be on purpose: the words are read WHILE singing, and the highway
+    // now carries per-note syllables too, so this strip is line-level CONTEXT —
+    // big enough to take in without leaning in, not a footnote.
     if (inChartMode() && lyricStrip.hasAnyLyrics())
     {
-        const auto stripHeight = juce::jlimit (28, 56, bounds.getHeight() / 9);
+        const auto stripHeight = juce::jlimit (36, 72, bounds.getHeight() / 7);
         lyricStrip.setBounds (bounds.removeFromBottom (stripHeight));
     }
     else
@@ -1345,6 +1373,9 @@ void MainComponent::showOverflowMenu()
     if (inChartMode())
         menu.addItem (2, "Edit chart", true, editMode);
 
+    if (chartIsExercise)
+        menu.addItem (6, "How to play this exercise");
+
     menu.addSeparator();
     menu.addItem (3, "Latency...");
     menu.addItem (5, "Theme...");
@@ -1377,6 +1408,10 @@ void MainComponent::showOverflowMenu()
                             else if (result == 5)
                             {
                                 showThemeMenu();
+                            }
+                            else if (result == 6)
+                            {
+                                showExerciseHowTo();
                             }
                         });
 }
@@ -1575,32 +1610,92 @@ void MainComponent::fillLatencyFromDriver()
 //==============================================================================
 // Exercises
 //==============================================================================
+void MainComponent::applyInstrument (const juce::String& name)
+{
+    const auto* newProfile = Instruments::findByName (name);
+
+    if (newProfile == nullptr)
+        return;
+
+    profile = newProfile;
+    settings->setInstrument (profile->name);
+
+    // The one structural switch: unpitched instruments get onset analysis,
+    // pitched ones keep the MPM detector. Everything else below is numbers.
+    engine.setOnsetMode (! profile->pitched);
+    engine.setDetectorRangeHz (profile->detectorMinHz, profile->detectorMaxHz);
+    engine.setChartTargetMarginSemitones (profile->targetMarginSemitones);
+
+    // Keep the remembered exercise root inside the instrument's menu range, so
+    // the checkmark in the starting-note submenu always names a real item —
+    // and so switching to bass does not offer C5 as a starting note for a
+    // scale written an octave below it.
+    settings->setExerciseRootMidi (
+        juce::jlimit (profile->lowestRootMidi, profile->highestRootMidi,
+                      settings->getExerciseRootMidi()));
+}
+
+//==============================================================================
 void MainComponent::showExerciseMenu()
 {
-    const auto rootMidi = settings->getExerciseRootMidi();
+    const auto& prof = currentProfile();
+    const auto rootMidi = juce::jlimit (prof.lowestRootMidi, prof.highestRootMidi,
+                                        settings->getExerciseRootMidi());
     const auto bpm      = settings->getExerciseBpm();
     const auto length   = settings->getExerciseLengthSeconds();
 
     juce::PopupMenu menu;
 
-    menu.addSectionHeader ("Exercise");
+    //-------------------------------------------------------------- instrument
+    juce::PopupMenu instruments;
 
+    for (int i = 0; i < Instruments::kNumInstruments; ++i)
+    {
+        const auto id = static_cast<InstrumentId> (i);
+        instruments.addItem (kInstrumentIdBase + i, Instruments::nameOf (id),
+                             true, id == prof.id);
+    }
+
+    // The submenu is labelled with the CURRENT instrument, not the word
+    // "Instrument" a second time — the section header above already says what
+    // the row is, so the row itself is free to say what it is set to.
+    menu.addSectionHeader ("Instrument");
+    menu.addSubMenu (prof.name, instruments);
+
+    //--------------------------------------------------------------- exercises
+    // Only this instrument's drills. A bassist scrolling past paradiddles is
+    // not choice, it is noise.
     const auto all = ExerciseLibrary::getAll();
 
+    int menuItem = 0;
+
+    exerciseKinds.clear();
+    menu.addSectionHeader (prof.name);
+
     for (size_t i = 0; i < all.size(); ++i)
-        menu.addItem (kExerciseIdBase + (int) i, all[i].name);
+    {
+        if (all[i].instrument != prof.id)
+            continue;
+
+        menu.addItem (kExerciseIdBase + menuItem, all[i].name);
+        exerciseKinds.push_back (all[i]);
+        ++menuItem;
+    }
 
     //------------------------------------------------------------ starting note
-    juce::PopupMenu roots;
+    // Unpitched instruments get no starting-note submenu: there is no pitch in
+    // a rudiment to choose a root for.
+    if (prof.pitched)
+    {
+        juce::PopupMenu roots;
 
-    // Two octaves either side of middle C covers every voice type without
-    // turning the menu into a piano.
-    for (int m = 48; m <= 72; ++m)
-        roots.addItem (kRootIdBase + m,
-                       juce::MidiMessage::getMidiNoteName (m, true, true, kOctaveNumberForMiddleC),
-                       true, m == rootMidi);
+        for (int m = prof.lowestRootMidi; m <= prof.highestRootMidi; ++m)
+            roots.addItem (kRootIdBase + m,
+                           juce::MidiMessage::getMidiNoteName (m, true, true, kOctaveNumberForMiddleC),
+                           true, m == rootMidi);
 
-    menu.addSubMenu ("Starting note", roots);
+        menu.addSubMenu ("Starting note", roots);
+    }
 
     juce::PopupMenu tempos;
 
@@ -1622,8 +1717,12 @@ void MainComponent::showExerciseMenu()
     menu.addSubMenu ("Length", lengths);
 
     menu.addSeparator();
-    menu.addSectionHeader (juce::MidiMessage::getMidiNoteName (rootMidi, true, true, kOctaveNumberForMiddleC)
-                             + ", " + juce::String (bpm) + " bpm, "
+    menu.addSectionHeader (juce::String (prof.name) + ", "
+                             + (prof.pitched
+                                  ? juce::MidiMessage::getMidiNoteName (rootMidi, true, true, kOctaveNumberForMiddleC)
+                                  : juce::String())
+                             + (prof.pitched ? ", " : "")
+                             + juce::String (bpm) + " bpm, "
                              + juce::String (length / 60) + ":"
                              + juce::String (length % 60).paddedLeft ('0', 2));
 
@@ -1648,6 +1747,25 @@ void MainComponent::showExerciseMenu()
                                                   settings->getExerciseLengthSeconds()));
                             };
 
+                            if (result >= kInstrumentIdBase)
+                            {
+                                const auto id = static_cast<InstrumentId> (result - kInstrumentIdBase);
+                                applyInstrument (Instruments::nameOf (id));
+
+                                // The profile's tolerance defaults belong to the
+                                // instrument switch: a pianist handed the voice
+                                // tolerances is being told piano-level sloppiness
+                                // is fine. Startup does NOT do this — a returning
+                                // user's tuned session wins over any default.
+                                if (auto* pf = engine.apvts.getParameter (AudioEngine::pidTFullCents))
+                                    pf->setValueNotifyingHost (pf->convertTo0to1 (profile->tFullCents));
+
+                                if (auto* pz = engine.apvts.getParameter (AudioEngine::pidTZeroCents))
+                                    pz->setValueNotifyingHost (pz->convertTo0to1 (profile->tZeroCents));
+
+                                return;
+                            }
+
                             if (result >= kLengthIdBase)
                             {
                                 settings->setExerciseLengthSeconds (result - kLengthIdBase);
@@ -1655,7 +1773,7 @@ void MainComponent::showExerciseMenu()
                                 // Regenerate in place, so changing the length of the
                                 // exercise you are doing does not mean finding it in
                                 // the menu again.
-                                if (chartIsExercise)
+                                if (chartIsExercise && belongsToCurrentInstrument (exerciseSpec.kind))
                                     regenerate (exerciseSpec.kind);
 
                                 return;
@@ -1665,7 +1783,7 @@ void MainComponent::showExerciseMenu()
                             {
                                 settings->setExerciseBpm (result - kTempoIdBase);
 
-                                if (chartIsExercise)
+                                if (chartIsExercise && belongsToCurrentInstrument (exerciseSpec.kind))
                                     regenerate (exerciseSpec.kind);
 
                                 return;
@@ -1675,18 +1793,54 @@ void MainComponent::showExerciseMenu()
                             {
                                 settings->setExerciseRootMidi (result - kRootIdBase);
 
-                                if (chartIsExercise)
+                                if (chartIsExercise && belongsToCurrentInstrument (exerciseSpec.kind))
                                     regenerate (exerciseSpec.kind);
 
                                 return;
                             }
 
                             const auto index = result - kExerciseIdBase;
-                            const auto all = ExerciseLibrary::getAll();
 
-                            if (index >= 0 && index < (int) all.size())
-                                regenerate (all[(size_t) index].kind);
+                            if (index >= 0 && index < (int) exerciseKinds.size())
+                                regenerate (exerciseKinds[(size_t) index].kind);
                         });
+}
+
+bool MainComponent::belongsToCurrentInstrument (ExerciseSpec::Kind kind) const
+{
+    return ExerciseLibrary::getDefinition (kind).instrument == profile->id;
+}
+
+//==============================================================================
+void MainComponent::layoutHowToPanel()
+{
+    howToText.setBounds (howToPanel.getLocalBounds().reduced (14));
+}
+
+void MainComponent::showExerciseHowTo()
+{
+    if (! chartIsExercise)
+        return;
+
+    const auto name = ExerciseLibrary::getName (exerciseSpec.kind);
+    const auto instrumentName = Instruments::nameOf (
+        ExerciseLibrary::getDefinition (exerciseSpec.kind).instrument);
+
+    const auto text = juce::String (name) + "  (" + instrumentName + ")\n\n"
+                        + ExerciseLibrary::getHowTo (exerciseSpec.kind)
+                        + "\n\nClick anywhere to close.";
+
+    howToText.setText (text, juce::dontSendNotification);
+    howToLength = text.length();
+
+    // Sized from the text: ~52 characters wrap per line at 15 px in this
+    // width, plus a header line, two blank lines and the close hint.
+    constexpr int kPanelWidth  = 430;
+    const int textLines   = juce::jlimit (4, 20, howToLength / 50);
+    howToPanel.setSize (kPanelWidth, juce::jlimit (150, 480, 96 + textLines * 21));
+
+    layoutHowToPanel();
+    showCallout (howToPanel, exerciseButton, howToCallout);
 }
 
 void MainComponent::loadExercise (const ExerciseSpec& spec)
@@ -1753,6 +1907,18 @@ void MainComponent::loadExercise (const ExerciseSpec& spec)
     footerLabel.setText (summary, juce::dontSendNotification);
     resized();
     repaint();
+
+    //-------------------------------------------------------------------------
+    // The instructions, ONCE per exercise kind. A tempo change regenerates the
+    // exercise, and re-popping the panel every time would train the user to
+    // dismiss it without reading — so only a DIFFERENT exercise opens it, and
+    // the overflow menu can always bring it back.
+    //-------------------------------------------------------------------------
+    if ((int) spec.kind != lastHowToKind)
+    {
+        lastHowToKind = (int) spec.kind;
+        showExerciseHowTo();
+    }
 }
 
 //==============================================================================
@@ -1786,15 +1952,29 @@ void MainComponent::beginImport (const juce::File& audioFile)
 {
     juce::String error;
 
+    // The chart to build follows the SELECTED INSTRUMENT: a bassist adding a
+    // song gets the bass line, not the vocal melody. Guitar and piano have no
+    // isolatable part in the current model set, so they chart the melody and
+    // the footer says so when their import lands.
+    // juce::String, NOT auto: the ternary would deduce const char*, and the
+    // "voice" test below would then compare POINTERS rather than text. It
+    // happens to work while the compiler pools identical literals, which is
+    // exactly the kind of accident that survives every test and breaks later.
+    const juce::String part = profile->id == InstrumentId::bass   ? "bass"
+                            : profile->id == InstrumentId::drums  ? "drums"
+                                                                  : "voice";
+
     // Playing while a separation runs would fight it for the GPU and for the
     // user's attention, and the chart is about to be replaced anyway.
     if (songPlaying)
         setSongPlaying (false);
 
-    importOverlay.beginImport (audioFile.getFileName());
+    importOverlay.beginImport ((part == "voice" ? juce::String()
+                                                : juce::String ("[") + part + "] ")
+                                 + audioFile.getFileName());
     resized();
 
-    if (! importer.start (audioFile, error))
+    if (! importer.start (audioFile, part, error))
     {
         importOverlay.showFailure (error, {});
         return;
@@ -1821,7 +2001,7 @@ void MainComponent::openChartChooser()
     // AppSettings resolves it: the folder a chart was last loaded from, else the
     // song library root, which is itself found by looking for the repo's songs/
     // directory next to the executable before falling back to
-    // %APPDATA%/VocalTrainer/songs. That mirrors _default_library() in the
+    // %APPDATA%/PracticeRoom/songs. That mirrors _default_library() in the
     // Python CLI, so the tool that WRITES a song and the app that READS it agree
     // on where songs live without either of them naming a path.
     //
@@ -2075,7 +2255,7 @@ void MainComponent::unloadChart()
     engine.setChartTargetMidi (-1.0f);
     engine.setChartTuningHz (440.0f);
 
-    titleLabel.setText ("Vocal Trainer", juce::dontSendNotification);
+    titleLabel.setText ("Practice Room", juce::dontSendNotification);
     resized();
     repaint();
 }
@@ -2400,4 +2580,4 @@ void MainComponent::saveChart()
     }
 }
 
-} // namespace vt
+} // namespace pr

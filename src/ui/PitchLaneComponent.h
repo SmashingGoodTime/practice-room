@@ -2,7 +2,7 @@
   ==============================================================================
 
     PitchLaneComponent.h
-    Vocal Trainer — M1
+    Practice Room — M1
 
     A SINGLE FIXED HORIZONTAL TARGET LANE. This is not the scrolling note highway
     (that is M3) — there is no chart yet, so there is exactly one target note, it
@@ -42,7 +42,7 @@
 
 #include "Theme.h"
 
-namespace vt
+namespace pr
 {
 
 class PitchLaneComponent final : public juce::Component
@@ -219,4 +219,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PitchLaneComponent)
 };
 
-} // namespace vt
+} // namespace pr

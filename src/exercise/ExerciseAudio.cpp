@@ -2,8 +2,9 @@
 
 #include <array>
 #include <cmath>
+#include <vector>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -269,6 +270,122 @@ void ExerciseAudio::addPianoNote (juce::AudioBuffer<float>& buffer, double start
 }
 
 //==============================================================================
+void ExerciseAudio::addPluckNote (juce::AudioBuffer<float>& buffer, double startSeconds,
+                                  double sustainSeconds, double frequency,
+                                  float amplitude, double sampleRate,
+                                  int brightness, double t60Seconds)
+{
+    const auto start = (int) std::llround (startSeconds * sampleRate);
+
+    if (start < 0 || start >= buffer.getNumSamples()
+          || frequency <= 0.0 || amplitude <= 0.0f || sampleRate <= 0.0)
+        return;
+
+    // The delay line is one PERIOD of the played pitch. At a bass low E (41 Hz)
+    // that is ~1170 samples at 48 kHz; at the top of the practice range it is
+    // under 100, where the per-sample averaging still behaves.
+    auto period = (int) std::llround (sampleRate / frequency);
+
+    if (period < 2)
+        return;
+
+    const auto span = (int) std::llround (juce::jmax (0.0, sustainSeconds) * sampleRate);
+    const auto n = juce::jmin (span, buffer.getNumSamples() - start);
+
+    if (n <= 0)
+        return;
+
+    //-------------------------------------------------------------------------
+    // Karplus-Strong: fill one period with a noise burst (pre-smoothed
+    // `brightness` times for a darker attack), then recirculate it through a
+    // one-pole averaging filter. The averaging lowpass is not an effect bolted
+    // on top — it IS the string stiffness, absorbing high frequencies each time
+    // round the loop exactly as a real string sheds them.
+    //
+    // Deterministic LCG rather than std::rand: same exercise sounds the same
+    // every load, and no global generator state is touched.
+    //-------------------------------------------------------------------------
+    std::vector<float> line ((size_t) period);
+
+    uint32_t seed = 0x1234567u ^ (uint32_t) std::llround (frequency * 16.0);
+
+    const auto nextRand = [&seed]() noexcept
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return (float) (int32_t) seed / 2147483648.0f;   // -1..1
+    };
+
+    for (auto& s : line)
+        s = nextRand();
+
+    for (int pass = 0; pass < juce::jlimit (1, 8, brightness); ++pass)
+        for (int i = 0; i < period; ++i)
+            line[(size_t) i] = 0.5f * (line[(size_t) i]
+                                         + line[(size_t) ((i + 1) % period)]);
+
+    // Per-PASS loss factor, from the wanted ring time: g^(t60 * freq) = 0.001,
+    // because the signal passes through the filter once per period.
+    const auto lossPerPeriod =
+        std::exp (-std::log (1000.0) / juce::jmax (1.0, t60Seconds * frequency));
+
+    // Half-period energy loss -> per-sample gain of sqrt over the two-tap mean.
+    const auto decay = (float) std::sqrt (lossPerPeriod);
+
+    int pos = 0;
+    const auto fadeLen = juce::jmax (1, (int) std::llround (kPianoFadeSeconds * sampleRate));
+    const auto fadeAt  = n - fadeLen;
+
+    for (int i = 0; i < n; ++i)
+    {
+        const auto current = line[(size_t) pos];
+        const auto averaged = 0.5f * (current + line[(size_t) ((pos + 1) % period)]);
+
+        line[(size_t) pos] = averaged * decay;
+        pos = (pos + 1) % period;
+
+        const auto fall = i >= fadeAt ? (float) (n - i) / (float) fadeLen : 1.0f;
+        const auto s = current * amplitude * fall;
+
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            buffer.addSample (ch, start + i, s);
+    }
+}
+
+//==============================================================================
+void ExerciseAudio::addVoiceNote (juce::AudioBuffer<float>& buffer, InstrumentId instrument,
+                                  double startSeconds, double sustainSeconds,
+                                  double frequency, float amplitude, double sampleRate)
+{
+    switch (instrument)
+    {
+        case InstrumentId::guitar:
+            addPluckNote (buffer, startSeconds, sustainSeconds, frequency,
+                          amplitude, sampleRate,
+                          2,      // bright steel-string bite
+                          3.5);   // guitar strings ring ~3-4 s at exercise pitch
+            break;
+
+        case InstrumentId::bass:
+            addPluckNote (buffer, startSeconds, sustainSeconds, frequency,
+                          amplitude, sampleRate,
+                          5,      // heavily pre-smoothed: the round attack of a
+                                  // wound string picked with the pad of a thumb
+                          6.5);   // long, thick strings ring longest
+            break;
+
+        case InstrumentId::drums:
+            break;   // no guide tone exists for drums — see renderGuideTone
+
+        case InstrumentId::voice:
+        case InstrumentId::piano:
+        default:
+            addPianoNote (buffer, startSeconds, sustainSeconds, frequency,
+                          amplitude, sampleRate);
+            break;
+    }
+}
+
+//==============================================================================
 juce::AudioBuffer<float> ExerciseAudio::renderClickTrack (const Chart& chart,
                                                           const ExerciseSpec& spec,
                                                           double sampleRate)
@@ -277,7 +394,7 @@ juce::AudioBuffer<float> ExerciseAudio::renderClickTrack (const Chart& chart,
         return {};
 
     // A beat of air past the end, so the transport does not report the exercise
-    // finished while the last note is still being sung.
+    // finished while the last note is still being played.
     auto buffer = makeStereoBuffer (chart.getDurationSeconds() + 1.0, sampleRate);
 
     const auto beat = ExerciseLibrary::beatSeconds (spec);
@@ -290,14 +407,15 @@ juce::AudioBuffer<float> ExerciseAudio::renderClickTrack (const Chart& chart,
 
     //-------------------------------------------------------------------------
     // The starting pitch, struck alone. It rings through the count-in and is
-    // gone by the time the singer comes in, which is the whole shape of the
-    // thing: here is the note, now here is the tempo, now sing it.
+    // gone by the time the player comes in, which is the whole shape of the
+    // thing: here is the note, now here is the tempo, now play it. In the
+    // instrument's own voice, for the same reason the running guide is.
     //-------------------------------------------------------------------------
     if (referenceSeconds > 0.0 && ! chart.getNotes().empty())
     {
         const auto& first = chart.getNotes().front();
 
-        addPianoNote (buffer, 0.0, leadIn,
+        addVoiceNote (buffer, spec.instrument, 0.0, leadIn,
                       (double) midiToHz (first.midi)
                         * std::pow (2.0, (double) first.centsOffset / 1200.0),
                       kReferenceAmplitude, sampleRate);
@@ -327,6 +445,13 @@ juce::AudioBuffer<float> ExerciseAudio::renderGuideTone (const Chart& chart,
     if (sampleRate <= 0.0)
         return {};
 
+    // An unpitched instrument has no note to be guided to. Ringing the drum
+    // lanes' display MIDIs would teach the player nothing and actively lie —
+    // the lanes exist so the highway has somewhere to draw, not because a
+    // kick "is" MIDI 36.
+    if (! Instruments::get (spec.instrument).pitched)
+        return makeStereoBuffer (chart.getDurationSeconds() + 1.0, sampleRate);
+
     auto buffer = makeStereoBuffer (chart.getDurationSeconds() + 1.0, sampleRate);
 
     const auto restrikeEvery = juce::jmax (kRestrikeMinSeconds,
@@ -344,11 +469,11 @@ juce::AudioBuffer<float> ExerciseAudio::renderGuideTone (const Chart& chart,
                           * std::pow (2.0, (double) note.centsOffset / 1200.0);
 
         // Re-strike a note that outlasts the decay. Not doing so is what made
-        // the long-tone exercise silent for its second half — the singer is left
+        // the long-tone exercise silent for its second half — the player is left
         // holding a note with nothing to check it against at exactly the point
         // where a held note starts to drift.
         for (double offset = 0.0; offset < note.durationSeconds - 0.4; offset += restrikeEvery)
-            addPianoNote (buffer, note.startSeconds + offset,
+            addVoiceNote (buffer, spec.instrument, note.startSeconds + offset,
                           note.durationSeconds - offset, hz,
                           offset > 0.0 ? kToneAmplitude * kRestrikeAmplitude : kToneAmplitude,
                           sampleRate);
@@ -357,4 +482,4 @@ juce::AudioBuffer<float> ExerciseAudio::renderGuideTone (const Chart& chart,
     return buffer;
 }
 
-} // namespace vt
+} // namespace pr

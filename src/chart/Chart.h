@@ -3,7 +3,7 @@
 
     Chart.h — the parsed, immutable song chart.
 
-    Loaded from the chart.json emitted by the offline `vocalchart` pipeline.
+    Loaded from the chart.json emitted by the offline `practicechart` pipeline.
     See docs/DESIGN.md section 3 for the normative schema.
 
     THREADING
@@ -53,7 +53,7 @@
 #include <memory>
 #include <vector>
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -332,4 +332,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Chart)
 };
 
-} // namespace vt
+} // namespace pr

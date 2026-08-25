@@ -19,7 +19,7 @@
 
     LOOKING AT THE FRAMES
     ---------------------
-    Set VT_RENDER_DUMP_DIR to a directory and every frame this file renders is
+    Set PR_RENDER_DUMP_DIR to a directory and every frame this file renders is
     written there as a PNG. The checks below are the automated half; when one of
     them fails, or when a theme is being tuned, the picture is what actually
     answers the question.
@@ -45,7 +45,7 @@ namespace
 {
     int failures = 0, checks = 0;
 
-    /** Renders a component and, if VT_RENDER_DUMP_DIR is set, writes the frame
+    /** Renders a component and, if PR_RENDER_DUMP_DIR is set, writes the frame
         there as a PNG. Named so the files are obvious in a folder listing. */
     juce::Image renderFrame (juce::Component& c, const juce::String& name)
     {
@@ -56,7 +56,7 @@ namespace
             c.paintEntireComponent (g, false);
         }
 
-        const auto dir = juce::SystemStats::getEnvironmentVariable ("VT_RENDER_DUMP_DIR", {});
+        const auto dir = juce::SystemStats::getEnvironmentVariable ("PR_RENDER_DUMP_DIR", {});
 
         if (dir.isNotEmpty())
         {
@@ -158,7 +158,7 @@ int main()
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
 
-    std::cout << "vocal-trainer offscreen render tests\n"
+    std::cout << "practice-room offscreen render tests\n"
               << "------------------------------------" << std::endl;
 
     const auto root = findRepoRoot();
@@ -171,7 +171,7 @@ int main()
     }
 
     juce::String error;
-    auto chart = vt::Chart::loadFrom (chartFile, error);
+    auto chart = pr::Chart::loadFrom (chartFile, error);
 
     if (chart == nullptr)
     {
@@ -179,10 +179,10 @@ int main()
         return 1;
     }
 
-    juce::SharedResourcePointer<vt::Theme> theme;
+    juce::SharedResourcePointer<pr::Theme> theme;
     const auto background = theme->get().background;
 
-    vt::NoteHighwayComponent highway (*theme);
+    pr::NoteHighwayComponent highway (*theme);
     highway.setBounds (0, 0, 1200, 600);
     highway.setChart (chart.get());
 
@@ -199,7 +199,7 @@ int main()
 
     for (int i = 60; i >= 0; --i)
     {
-        vt::NoteHighwayComponent::Sample s;
+        pr::NoteHighwayComponent::Sample s;
         s.timeSeconds  = streamNow - i * hop;
         s.rawMidi      = (float) first.midi + 0.1f * std::sin ((float) i * 0.4f);
         s.smoothedMidi = (float) first.midi;
@@ -322,7 +322,7 @@ int main()
         }
         else
         {
-            vt::TakeScorer scorer;
+            pr::TakeScorer scorer;
             scorer.setChart (chart.get());
             scorer.setTolerances (25.0f, 100.0f);
             scorer.setMedianMs (200);
@@ -340,7 +340,7 @@ int main()
 
             check (scorer.hasAnyData(), "scored render: the scorer captured the take");
 
-            const auto renderAt = [&] (const vt::TakeScorer* s)
+            const auto renderAt = [&] (const pr::TakeScorer* s)
             {
                 highway.setScorer (s);
                 highway.setClock (streamNow, scoredNow);
@@ -378,7 +378,7 @@ int main()
             // And the reverse: a well-sung take must NOT go red. Without this the
             // check above would still pass if every note were painted vermilion
             // regardless of how it was actually sung.
-            vt::TakeScorer goodScorer;
+            pr::TakeScorer goodScorer;
             goodScorer.setChart (chart.get());
             goodScorer.setTolerances (25.0f, 100.0f);
             goodScorer.setMedianMs (200);
@@ -463,11 +463,11 @@ int main()
         // changed.
         //----------------------------------------------------------------------
         {
-            const auto paper = vt::Theme::getPreset ("Sheet Music");
+            const auto paper = pr::Theme::getPreset ("Sheet Music");
 
             theme->adoptValues (paper);
 
-            vt::NoteHighwayComponent shortLane (*theme);
+            pr::NoteHighwayComponent shortLane (*theme);
             shortLane.setBounds (0, 0, 1200, 150);
             shortLane.setChart (chart.get());
             shortLane.setClock (streamNow, chartNow);
@@ -563,7 +563,7 @@ int main()
             // A 960x540 window, less the toolbar, transport, lyrics and footer.
             constexpr int kW = 900, kH = 360;
 
-            vt::NoteHighwayComponent appSized (*theme);
+            pr::NoteHighwayComponent appSized (*theme);
             appSized.setBounds (0, 0, kW, kH);
             appSized.setChart (chart.get());
             appSized.setClock (streamNow, chartNow);
@@ -670,7 +670,7 @@ int main()
         };
 
         auto staffValues = baseValues;
-        staffValues.backgroundStyle = vt::BackgroundStyle::staff;
+        staffValues.backgroundStyle = pr::BackgroundStyle::staff;
 
         theme->adoptValues (staffValues);
         highway.applyTheme();
@@ -757,9 +757,9 @@ int main()
         //----------------------------------------------------------------------
         highway.setClock (streamNow, chartNow);
 
-        for (const auto& name : vt::Theme::getPresetNames())
+        for (const auto& name : pr::Theme::getPresetNames())
         {
-            const auto preset = vt::Theme::getPreset (name);
+            const auto preset = pr::Theme::getPreset (name);
 
             theme->adoptValues (preset);
             highway.applyTheme();
@@ -788,7 +788,7 @@ int main()
     // keyboard that looks perfect and is half a semitone out.
     //==========================================================================
     {
-        vt::PianoKeyboardComponent keyboard (*theme);
+        pr::PianoKeyboardComponent keyboard (*theme);
         keyboard.setBounds (0, 0, 68, 600);
         keyboard.setViewRange (highway.getViewLowMidi(), highway.getViewHighMidi());
         keyboard.setTargetMidi (chart->getNotes().front().midi);
@@ -885,7 +885,7 @@ int main()
     // THE TRANSPORT STRIP.
     //==========================================================================
     {
-        vt::TransportBarComponent bar (*theme);
+        pr::TransportBarComponent bar (*theme);
         bar.setBounds (0, 0, 1200, 34);
         bar.setChart (chart.get());
         bar.setDurationSeconds (chart->getDurationSeconds());
@@ -986,9 +986,9 @@ int main()
     {
         int badStyles = 0;
 
-        for (const auto style : { vt::BackgroundStyle::chromatic, vt::BackgroundStyle::staff,
-                                  vt::BackgroundStyle::staffAndGrid, vt::BackgroundStyle::plain })
-            if (vt::backgroundStyleFromString (vt::backgroundStyleToString (style)) != style)
+        for (const auto style : { pr::BackgroundStyle::chromatic, pr::BackgroundStyle::staff,
+                                  pr::BackgroundStyle::staffAndGrid, pr::BackgroundStyle::plain })
+            if (pr::backgroundStyleFromString (pr::backgroundStyleToString (style)) != style)
                 ++badStyles;
 
         check (badStyles == 0,
@@ -997,16 +997,16 @@ int main()
 
         // An unknown name must land on the default rather than on whatever the
         // enum's zero happens to be next time someone reorders it.
-        check (vt::backgroundStyleFromString ("nonsense") == vt::BackgroundStyle::chromatic,
+        check (pr::backgroundStyleFromString ("nonsense") == pr::BackgroundStyle::chromatic,
                "theme: an unknown background style falls back",
                "a typo in theme.json must not blank the highway");
 
         int distinct = 0;
         juce::Array<juce::uint32> seen;
 
-        for (const auto& name : vt::Theme::getPresetNames())
+        for (const auto& name : pr::Theme::getPresetNames())
         {
-            const auto argb = vt::Theme::getPreset (name).background.getARGB();
+            const auto argb = pr::Theme::getPreset (name).background.getARGB();
 
             if (! seen.contains (argb))
             {
@@ -1018,7 +1018,7 @@ int main()
         check (distinct >= 3,
                "theme: the presets are actually different themes",
                juce::String (distinct) + " distinct backgrounds across "
-                 + juce::String (vt::Theme::getPresetNames().size()) + " presets");
+                 + juce::String (pr::Theme::getPresetNames().size()) + " presets");
     }
 
     //==========================================================================
@@ -1049,7 +1049,7 @@ int main()
     // least sure anything is happening.
     //==========================================================================
     {
-        vt::ImportOverlayComponent overlay (*theme);
+        pr::ImportOverlayComponent overlay (*theme);
         overlay.setSize (1200, 600);
         overlay.beginImport ("Mr Brightside.mp3");
         overlay.setProgress (0.42, "Separating the vocal from the backing");
@@ -1110,10 +1110,10 @@ int main()
     // Standalone, so if it resolves here it resolves there.
     //==========================================================================
     {
-        const auto python = vt::SongImporter::findInterpreter();
+        const auto python = pr::SongImporter::findInterpreter();
 
         check (python.existsAsFile(),
-               "import: the vocalchart interpreter is discoverable",
+               "import: the practicechart interpreter is discoverable",
                python == juce::File() ? juce::String ("NOT FOUND - walked up from ")
                                           + juce::File::getSpecialLocation (
                                               juce::File::currentExecutableFile).getFullPathName()
@@ -1122,9 +1122,9 @@ int main()
         if (python.existsAsFile())
         {
             juce::String pythonError;
-            check (vt::SongImporter::checkInterpreter (python, pythonError),
-                   "import: 'vocalchart' is installed in it",
-                   pythonError.isEmpty() ? juce::String ("import vocalchart succeeded")
+            check (pr::SongImporter::checkInterpreter (python, pythonError),
+                   "import: 'practicechart' is installed in it",
+                   pythonError.isEmpty() ? juce::String ("import practicechart succeeded")
                                          : pythonError);
         }
     }
@@ -1139,7 +1139,7 @@ int main()
     // annoying forever, which is exactly what a test is for.
     //==========================================================================
     {
-        const auto songs = vt::AppSettings::detectRepoSongsDirectory();
+        const auto songs = pr::AppSettings::detectRepoSongsDirectory();
 
         check (songs.isDirectory(),
                "library: the repo's songs/ folder is discovered from the exe",
@@ -1154,7 +1154,7 @@ int main()
 
         // The documented contract of getSongLibraryRoot() is that it always
         // returns a directory that exists, whichever of the three branches wins.
-        juce::SharedResourcePointer<vt::AppSettings> settings;
+        juce::SharedResourcePointer<pr::AppSettings> settings;
 
         check (settings->getSongLibraryRoot().isDirectory(),
                "library: the resolved root always exists",

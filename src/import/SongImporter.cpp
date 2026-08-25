@@ -2,14 +2,14 @@
   ==============================================================================
 
     SongImporter.cpp
-    Vocal Trainer — M3.5
+    Practice Room — M3.5
 
   ==============================================================================
 */
 
 #include "SongImporter.h"
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -40,7 +40,7 @@ namespace
 
 //==============================================================================
 SongImporter::SongImporter()
-    : juce::Thread ("vt-song-import")
+    : juce::Thread ("pr-song-import")
 {
 }
 
@@ -58,7 +58,7 @@ SongImporter::~SongImporter()
 juce::File SongImporter::getSettingsFile()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-              .getChildFile ("VocalTrainer")
+              .getChildFile ("PracticeRoom")
               .getChildFile ("importer.json");
 }
 
@@ -77,7 +77,7 @@ void SongImporter::setInterpreter (const juce::File& python)
 juce::File SongImporter::searchForInterpreterNear (const juce::File& start)
 {
     // Walk up from the executable. A Release build lives at
-    // build/VocalTrainer_artefacts/Release/Standalone/, which is four levels
+    // build/PracticeRoom_artefacts/Release/Standalone/, which is four levels
     // below the repo root, so eight is comfortable headroom without wandering
     // off into C:\.
     auto dir = start;
@@ -124,7 +124,7 @@ juce::File SongImporter::findInterpreter()
     }
 
     // 2. Environment.
-    const auto fromEnv = juce::SystemStats::getEnvironmentVariable ("VOCALCHART_PYTHON", {});
+    const auto fromEnv = juce::SystemStats::getEnvironmentVariable ("PRACTICECHART_PYTHON", {});
 
     if (fromEnv.isNotEmpty() && juce::File (fromEnv).existsAsFile())
         return juce::File (fromEnv);
@@ -143,7 +143,7 @@ bool SongImporter::checkInterpreter (const juce::File& python, juce::String& err
     }
 
     juce::ChildProcess probe;
-    juce::StringArray cmd { python.getFullPathName(), "-c", "import vocalchart" };
+    juce::StringArray cmd { python.getFullPathName(), "-c", "import practicechart" };
 
     if (! probe.start (cmd, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
     {
@@ -162,7 +162,7 @@ bool SongImporter::checkInterpreter (const juce::File& python, juce::String& err
 
     if (probe.getExitCode() != 0)
     {
-        error = "'vocalchart' is not installed in " + python.getFullPathName()
+        error = "'practicechart' is not installed in " + python.getFullPathName()
                   + " - run: pip install -e python"
                   + (output.isNotEmpty() ? "\n" + output.trim() : juce::String());
         return false;
@@ -178,7 +178,8 @@ juce::String SongImporter::getAudioFilePatterns()
 }
 
 //==============================================================================
-bool SongImporter::start (const juce::File& audioFile, juce::String& error)
+bool SongImporter::start (const juce::File& audioFile, const juce::String& partToChart,
+                          juce::String& error)
 {
     if (isThreadRunning())
     {
@@ -199,11 +200,15 @@ bool SongImporter::start (const juce::File& audioFile, juce::String& error)
 
     sourceFile = audioFile;
 
+    // Anything other than a known part name falls back to the vocal chart —
+    // an unknown value must never silently change what gets imported.
+    part = (partToChart == "bass" || partToChart == "drums") ? partToChart : "voice";
+
     // In the temp directory rather than the song folder: the song folder does
     // not exist yet at this point, and a stray cancel file left in it by a
     // crash would silently abort every later run.
     cancelFile = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                   .getChildFile ("vt-import-cancel-"
+                   .getChildFile ("pr-import-cancel-"
                                     + juce::String (juce::Random::getSystemRandom().nextInt (1 << 30))
                                     + ".flag");
     cancelFile.deleteFile();
@@ -242,12 +247,20 @@ void SongImporter::run()
     juce::StringArray cmd;
     cmd.add (interpreter.getFullPathName());
     cmd.add ("-m");
-    cmd.add ("vocalchart.cli");
+    cmd.add ("practicechart.cli");
     cmd.add ("add-song");
     cmd.add (sourceFile.getFullPathName());
     cmd.add ("--progress-json");
     cmd.add ("--cancel-file");
     cmd.add (cancelFile.getFullPathName());
+
+    // Which part to chart. "voice" is the CLI default, so it is only sent when
+    // it differs - keeps the command line identical to before for singers.
+    if (part != "voice")
+    {
+        cmd.add ("--part");
+        cmd.add (part);
+    }
 
     juce::ChildProcess proc;
 
@@ -471,4 +484,4 @@ void SongImporter::handleAsyncUpdate()
         onFinished (resultCopy);
 }
 
-} // namespace vt
+} // namespace pr

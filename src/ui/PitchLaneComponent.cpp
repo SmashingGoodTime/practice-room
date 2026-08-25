@@ -2,7 +2,7 @@
   ==============================================================================
 
     PitchLaneComponent.cpp
-    Vocal Trainer — M1
+    Practice Room — M1
 
   ==============================================================================
 */
@@ -11,12 +11,12 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>   // juce::MidiMessage::getMidiNoteName
 
-#include "NoteNaming.h"                            // vt::kOctaveNumberForMiddleC
+#include "NoteNaming.h"                            // pr::kOctaveNumberForMiddleC
 
 #include <algorithm>
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -481,4 +481,4 @@ void PitchLaneComponent::paintOverChildren (juce::Graphics& g)
     }
 }
 
-} // namespace vt
+} // namespace pr

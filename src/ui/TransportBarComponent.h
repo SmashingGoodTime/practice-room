@@ -41,7 +41,7 @@
 #include "Theme.h"
 #include "../chart/Chart.h"
 
-namespace vt
+namespace pr
 {
 
 class TransportBarComponent : public juce::Component,
@@ -158,4 +158,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TransportBarComponent)
 };
 
-} // namespace vt
+} // namespace pr

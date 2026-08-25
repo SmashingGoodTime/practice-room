@@ -53,7 +53,7 @@ description. Source code may not be copied, pasted, transcribed, or machine-tran
 |---|---|---|---|
 | **JUCE** | 9.0.0 (2026-07-21) | **AGPLv3 OR commercial** | Dual-licensed. We take the free **Starter** tier — perpetual, $0, covers revenue/funding up to **$20,000/yr**, no splash-screen requirement (dropped in JUCE 8). Requires registering a juce.com account and accepting the JUCE 9 EULA. **An unregistered `git clone` is AGPL by default.** https://juce.com/legal/juce-9-licence/ |
 | lunasvg | bundled (JUCE 9 dependency) | MIT | JUCE 9's new SVG parser. No obligation. |
-| **ASIO SDK** | bundled in JUCE since 8.0.11 | **GPLv3 or Steinberg proprietary** | **The one live copyleft edge.** Compiled only when `JUCE_ASIO=1`, i.e. only via `-DVT_ENABLE_ASIO=ON`. For a personal, undistributed tool, GPLv3 obligations never trigger (no distribution = no copyleft). **If the app is ever distributed closed-source**, either build with `VT_ENABLE_ASIO=OFF` (falls back to WASAPI) or obtain Steinberg's proprietary ASIO licence. **Default is OFF.** |
+| **ASIO SDK** | bundled in JUCE since 8.0.11 | **GPLv3 or Steinberg proprietary** | **The one live copyleft edge.** Compiled only when `JUCE_ASIO=1`, i.e. only via `-DPR_ENABLE_ASIO=ON`. For a personal, undistributed tool, GPLv3 obligations never trigger (no distribution = no copyleft). **If the app is ever distributed closed-source**, either build with `PR_ENABLE_ASIO=OFF` (falls back to WASAPI) or obtain Steinberg's proprietary ASIO licence. **Default is OFF.** |
 | MPM / NSDF pitch detector | — | **Our own code** | Written from McLeod & Wyvill (2005), referencing `sevagh/pitch-detection` (MIT). Reading and adapting MIT code is unambiguously safe. |
 | 1-Euro filter | — | **Our own code** | ~30 lines written from the CHI 2012 paper. Sidesteps any vendored-implementation licence question. |
 | Okabe-Ito palette | — | n/a (facts) | Hex values are not copyrightable. |
@@ -95,7 +95,7 @@ the app, so neither affects the binary's licensing.
 BS-Roformer checkpoint it downloads is licensed vaguely or not at all — like most of the UVR
 model ecosystem. Downloading and running it locally is fine. **Do not redistribute the
 weights, and do not bundle them with anything.** They are cached outside the repo
-(`%LOCALAPPDATA%\VocalTrainer\separator-models`) partly so they cannot be committed by
+(`%LOCALAPPDATA%\PracticeRoom\separator-models`) partly so they cannot be committed by
 accident.
 
 ---
@@ -105,6 +105,6 @@ accident.
 There is no licensing blocker. The app ships under JUCE's free commercial Starter tier
 with our own MPM implementation and our own 1-Euro filter — zero copyleft
 in the binary. The single live copyleft edge is the ASIO SDK, which matters
-only on distribution and is trivially avoided by leaving `VT_ENABLE_ASIO=OFF`. Every
+only on distribution and is trivially avoided by leaving `PR_ENABLE_ASIO=OFF`. Every
 GPL / AGPL / non-commercial component in this ecosystem lives in the offline Python tool,
 which is a separate process that never links against the app.

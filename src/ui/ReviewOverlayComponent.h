@@ -50,7 +50,7 @@
 #include "Theme.h"
 #include "../score/TakeScorer.h"
 
-namespace vt
+namespace pr
 {
 
 class ReviewOverlayComponent final : public juce::Component
@@ -118,4 +118,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ReviewOverlayComponent)
 };
 
-} // namespace vt
+} // namespace pr

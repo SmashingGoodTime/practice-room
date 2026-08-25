@@ -2,14 +2,14 @@
   ==============================================================================
 
     ImportOverlayComponent.cpp
-    Vocal Trainer — M3.5
+    Practice Room — M3.5
 
   ==============================================================================
 */
 
 #include "ImportOverlayComponent.h"
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -173,4 +173,4 @@ void ImportOverlayComponent::resized()
     messageLabel.setBounds (panel);
 }
 
-} // namespace vt
+} // namespace pr

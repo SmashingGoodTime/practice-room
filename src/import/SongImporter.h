@@ -2,9 +2,9 @@
   ==============================================================================
 
     SongImporter.h
-    Vocal Trainer — M3.5
+    Practice Room — M3.5
 
-    Runs the offline `vocalchart add-song` pipeline as a child process and
+    Runs the offline `practicechart add-song` pipeline as a child process and
     streams its progress back to the message thread.
 
     NEVER on the audio thread, and never during a take. Separation is a
@@ -15,7 +15,7 @@
     Talking to the child
     --------------------
     `--progress-json` switches the CLI's stdout to one JSON object per line
-    (see python/vocalchart/progress.py). stdout and stderr are read on a single
+    (see python/practicechart/progress.py). stdout and stderr are read on a single
     merged pipe, so lines arrive interleaved with tqdm noise; anything that
     does not parse as a JSON object with an "event" field is treated as log
     text rather than protocol. A dropped line costs one progress update.
@@ -38,7 +38,7 @@
 
 #include <functional>
 
-namespace vt
+namespace pr
 {
 
 class SongImporter final : private juce::Thread,
@@ -70,11 +70,11 @@ public:
 
     //== discovery =============================================================
 
-    /** The venv interpreter that has `vocalchart` installed, or an invalid File.
+    /** The venv interpreter that has `practicechart` installed, or an invalid File.
 
         Looked for in this order:
           1. the path saved in importer.json (set by pickInterpreter)
-          2. $VOCALCHART_PYTHON
+          2. $PRACTICECHART_PYTHON
           3. `.venv/Scripts/python.exe` in each directory from the executable
              upwards — which finds it for a build tree inside the repo. */
     static juce::File findInterpreter();
@@ -82,10 +82,10 @@ public:
     /** Remember an interpreter chosen by hand. Empty clears it. */
     static void setInterpreter (const juce::File&);
 
-    /** %APPDATA%/VocalTrainer/importer.json — sits beside theme.json. */
+    /** %APPDATA%/PracticeRoom/importer.json — sits beside theme.json. */
     static juce::File getSettingsFile();
 
-    /** True when an interpreter exists AND `import vocalchart` succeeds in it.
+    /** True when an interpreter exists AND `import practicechart` succeeds in it.
         Runs the child synchronously; it returns in well under a second. */
     static bool checkInterpreter (const juce::File& python, juce::String& error);
 
@@ -95,8 +95,15 @@ public:
 
     //== running ===============================================================
 
-    /** Begin. Returns false and fills `error` if nothing was started. */
-    bool start (const juce::File& audioFile, juce::String& error);
+    /** Begin. Returns false and fills `error` if nothing was started.
+
+        `part` selects which chart the pipeline writes: "voice" (the vocal
+        melody, the default and the historical behaviour), "bass" or "drums"
+        for those instruments' OWN part (chart-bass.json / chart-drums.json).
+        Guitar and piano have no isolatable part in the current model set, so
+        they import as "voice". */
+    bool start (const juce::File& audioFile, const juce::String& part,
+                juce::String& error);
 
     /** Ask the run to stop. Returns immediately; onFinished still fires. */
     void cancel();
@@ -120,6 +127,7 @@ private:
     juce::File sourceFile;
     juce::File cancelFile;
     juce::File interpreter;
+    juce::String part = "voice";
 
     juce::CriticalSection lock;
     Progress pending;                  // guarded by `lock`
@@ -138,4 +146,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SongImporter)
 };
 
-} // namespace vt
+} // namespace pr

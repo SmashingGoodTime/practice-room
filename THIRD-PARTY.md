@@ -1,12 +1,12 @@
 # Third-party notices
 
 Attribution for everything this project depends on. This is the *downstream* document —
-what you need to know to use, build, or redistribute Vocal Trainer.
+what you need to know to use, build, or redistribute Practice Room.
 
 For the *upstream* policy — what may and may not be linked, and why — see
 [`LICENSING.md`](LICENSING.md). Read that one before adding a dependency.
 
-Vocal Trainer's own source is MIT ([`LICENSE`](LICENSE)). Nothing below is covered by that
+Practice Room's own source is MIT ([`LICENSE`](LICENSE)). Nothing below is covered by that
 grant; each component keeps its own licence.
 
 ---
@@ -29,18 +29,18 @@ about our code. See <https://juce.com/legal/juce-9-licence/>.
 | Component | Licence | Notes |
 |---|---|---|
 | lunasvg | MIT | JUCE 9's SVG parser. |
-| ASIO SDK | **GPLv3 or Steinberg proprietary** | **Compiled in only when `-DVT_ENABLE_ASIO=ON`, which is not the default.** See the warning below. |
+| ASIO SDK | **GPLv3 or Steinberg proprietary** | **Compiled in only when `-DPR_ENABLE_ASIO=ON`, which is not the default.** See the warning below. |
 
 ### The ASIO warning, stated plainly
 
-`VT_ENABLE_ASIO` defaults to **OFF** and should stay off for anything you distribute.
+`PR_ENABLE_ASIO` defaults to **OFF** and should stay off for anything you distribute.
 
 Building with it ON links GPLv3 code into the Standalone. For a tool you build and keep on
 your own machine that has no consequence — no distribution means no copyleft obligation. The
 moment you publish that binary, you must either release the whole thing under GPLv3 or hold
 Steinberg's proprietary ASIO licence.
 
-Any binary attached to a release of this project is built with `VT_ENABLE_ASIO=OFF`, and
+Any binary attached to a release of this project is built with `PR_ENABLE_ASIO=OFF`, and
 falls back to WASAPI.
 
 ## Our own implementations, written from published descriptions
@@ -85,7 +85,7 @@ The BS-Roformer / UVR separation checkpoint that `audio-separator` downloads is 
 fine. Bundling it, mirroring it, or attaching it to a release is not.
 
 Weights are cached outside the repository, in
-`%LOCALAPPDATA%\VocalTrainer\separator-models`, partly so they cannot be committed by
+`%LOCALAPPDATA%\PracticeRoom\separator-models`, partly so they cannot be committed by
 accident.
 
 ## Song material is not included

@@ -8,7 +8,7 @@ compounds losing their tail during normalisation.
 
 from dataclasses import dataclass
 
-from vocalchart.lyrics import (Word, _tokens, assign_syllables_to_notes,
+from practicechart.lyrics import (Word, _tokens, assign_syllables_to_notes,
                                syllabify)
 
 

@@ -24,7 +24,7 @@
 #include <cmath>
 #include <limits>
 
-namespace vt
+namespace pr
 {
 
 /** Folds `sungMidi` onto the octave nearest `targetMidi`.
@@ -79,4 +79,4 @@ inline float pitchCredit (float cents, float tFullCents, float tZeroCents) noexc
     return (tZeroCents - a) / (tZeroCents - tFullCents);
 }
 
-} // namespace vt
+} // namespace pr

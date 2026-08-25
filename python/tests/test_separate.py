@@ -20,10 +20,10 @@ import json
 
 import pytest
 
-from vocalchart import separate
-from vocalchart.cli import _clean_stem, _guess_title_artist, _slugify
-from vocalchart.paths import SongPaths
-from vocalchart.progress import Reporter
+from practicechart import separate
+from practicechart.cli import _clean_stem, _guess_title_artist, _slugify
+from practicechart.paths import SongPaths
+from practicechart.progress import Reporter
 
 
 # --------------------------------------------------------------------------- #
@@ -175,7 +175,7 @@ def test_separate_without_a_source_says_what_to_do(tmp_path):
 
 
 def test_find_separator_python_error_names_the_fix(tmp_path, monkeypatch):
-    monkeypatch.delenv("VOCALCHART_SEPARATOR_PYTHON", raising=False)
+    monkeypatch.delenv("PRACTICECHART_SEPARATOR_PYTHON", raising=False)
     monkeypatch.setattr(separate, "_candidate_pythons", lambda: iter(()))
     monkeypatch.setitem(__import__("sys").modules, "audio_separator", None)
 

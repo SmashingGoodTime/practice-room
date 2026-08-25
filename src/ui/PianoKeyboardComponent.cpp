@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -347,4 +347,4 @@ void PianoKeyboardComponent::mouseExit (const juce::MouseEvent&)
     repaint();
 }
 
-} // namespace vt
+} // namespace pr

@@ -1,8 +1,8 @@
 {
-  "$schema": "https://vocaltrainer.local/schema/chart-1.0.json",
+  "$schema": "https://practiceroom.local/schema/chart-1.0.json",
   "schemaVersion": "1.0",
   "generator": {
-    "tool": "vocalchart",
+    "tool": "practicechart",
     "version": "0.1.1",
     "pitchModel": "swift-f0 0.1.2",
     "lyricSource": "asr",

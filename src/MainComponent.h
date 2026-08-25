@@ -2,7 +2,7 @@
   ==============================================================================
 
     MainComponent.h
-    Vocal Trainer — M1
+    Practice Room — M1
 
     The message-thread half of the loop.
 
@@ -48,7 +48,7 @@
 #include "ui/Theme.h"
 #include "ui/TransportBarComponent.h"
 
-namespace vt
+namespace pr
 {
 
 class MainComponent final : public juce::AudioProcessorEditor,
@@ -114,6 +114,26 @@ private:
     //== Exercises =============================================================
     void showExerciseMenu();
     void loadExercise (const ExerciseSpec&);
+
+    /** Makes `name` the active instrument: persists it, switches the analysis
+        between pitch and onset modes and retargets the detector's search
+        range. Unknown names are ignored rather than coerced. Called once from
+        the constructor with whatever was persisted. */
+    void applyInstrument (const juce::String& name);
+
+    /** Profile of the currently-selected instrument. */
+    const InstrumentProfile& currentProfile() const noexcept { return *profile; }
+
+    /** Whether this exercise belongs to the selected instrument — i.e. whether
+        a settings change from the menu can legitimately regenerate it. */
+    bool belongsToCurrentInstrument (ExerciseSpec::Kind kind) const;
+
+    /** "How to play" call-out for the loaded exercise: fingering, sticking or
+        breathing instructions in plain words. Shown automatically the FIRST
+        time a given exercise is loaded (not on tempo/length regenerations),
+        and again from the overflow menu on demand. */
+    void showExerciseHowTo();
+    void layoutHowToPanel();
 
     //== Controls that are not on the toolbar ==================================
     /** The tools that are not part of singing: add a song, edit the chart, open
@@ -210,6 +230,10 @@ private:
     juce::SharedResourcePointer<Theme> theme;
     juce::SharedResourcePointer<AppSettings> settings;
 
+    /** Never null: points into the static profile table, and only ever moves
+        through applyInstrument(). */
+    const InstrumentProfile* profile = &Instruments::getDefault();
+
     PitchLaneComponent lane;
     NoteHighwayComponent highway { *theme };
     PianoKeyboardComponent keyboard { *theme };
@@ -254,6 +278,11 @@ private:
         new root or tempo without re-picking it from the menu. */
     ExerciseSpec exerciseSpec;
 
+    /** The menu's filtered exercise list, rebuilt each time the menu opens and
+        read by its callback: the item ids are indices into THIS, not into the
+        full library, so the numbering survives per-instrument filtering. */
+    std::vector<ExerciseLibrary::Definition> exerciseKinds;
+
     /** True while playing a recorded take back. Scoring is suspended: the mic is
         hearing a room with a recording in it, and crediting that to the singer
         would report a performance nobody gave. */
@@ -280,7 +309,7 @@ private:
     juce::Label  titleLabel;
     juce::Label  noteCaption;
     juce::ComboBox noteSelector;
-    juce::ToggleButton freeSingToggle { "Free Sing" };
+    juce::ToggleButton freeSingToggle { "Free Play" };
     juce::TextButton loadChartButton { "Load chart..." };
     juce::TextButton exerciseButton { "Exercises..." };
     juce::TextButton playButton { "Play" };
@@ -317,6 +346,20 @@ private:
 
     CalloutPanel levelsPanel  { [this] { layoutLevelsPanel(); } };
     CalloutPanel latencyPanel { [this] { layoutLatencyPanel(); } };
+    CalloutPanel howToPanel   { [this] { layoutHowToPanel(); } };
+
+    /** The how-to text. A read-only multiline editor styled as a label —
+        juce::Label is single-line by contract, and instructions do not fit in
+        one line. Configured (colours, borders) in the constructor. */
+    juce::TextEditor howToText;
+
+    /** Kind of the exercise whose how-to was last shown, as its raw value, so
+        picking tempo/length on the SAME exercise does not re-pop the panel at
+        the user every regeneration. -1 == nothing shown yet. */
+    int lastHowToKind = -1;
+
+    /** Cached character count of the how-to text, for sizing the panel. */
+    int howToLength = 0;
 
     juce::ToggleButton monitorToggle { "Monitor" };
     juce::Slider monitorLevel { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
@@ -340,6 +383,7 @@ private:
         them. A CallOutBox constructed this way does not own its content. */
     std::unique_ptr<juce::CallOutBox> levelsCallout;
     std::unique_ptr<juce::CallOutBox> latencyCallout;
+    std::unique_ptr<juce::CallOutBox> howToCallout;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> noteAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>   freeSingAttachment;
@@ -372,4 +416,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };
 
-} // namespace vt
+} // namespace pr

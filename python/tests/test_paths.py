@@ -2,7 +2,7 @@
 
 import json
 
-from vocalchart.paths import atomic_write_text, file_fingerprint
+from practicechart.paths import atomic_write_text, file_fingerprint
 
 
 def test_file_fingerprint_survives_a_json_round_trip(tmp_path):

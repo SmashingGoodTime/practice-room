@@ -26,8 +26,8 @@ import math
 import numpy as np
 import pytest
 
-from vocalchart.f0 import F0Result
-from vocalchart.segment import (
+from practicechart.f0 import F0Result
+from practicechart.segment import (
     SegmentConfig,
     build_contour,
     build_dataclass,

@@ -25,9 +25,9 @@ Public entry points
 ``spectral_flux_from_audio(audio, sample_rate, ...)`` -> optional librosa helper
 
 The ``build_*`` / ``get_field`` helpers at the bottom are a thin adapter over the
-dataclasses in :mod:`vocalchart.chart`; they exist so this module keeps working
+dataclasses in :mod:`practicechart.chart`; they exist so this module keeps working
 whether those dataclasses spell their fields ``start_seconds`` or ``startSeconds``.
-:mod:`vocalchart.ultrastar` imports them too.
+:mod:`practicechart.ultrastar` imports them too.
 """
 
 from __future__ import annotations
@@ -41,8 +41,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from vocalchart.chart import Contour, Note
-from vocalchart.f0 import F0Result
+from practicechart.chart import Contour, Note
+from practicechart.f0 import F0Result
 
 __all__ = [
     "SegmentConfig",
@@ -961,7 +961,7 @@ def spectral_flux_from_audio(
 # chart.py dataclass adapter
 # ---------------------------------------------------------------------------
 #
-# vocalchart.chart is owned by another module; DESIGN.md section 3 specifies the
+# practicechart.chart is owned by another module; DESIGN.md section 3 specifies the
 # JSON in camelCase while Python dataclasses conventionally use snake_case.  This
 # adapter maps a single canonical (snake_case) vocabulary onto whichever spelling
 # the dataclasses actually use, so a naming choice made elsewhere cannot silently
@@ -1064,5 +1064,5 @@ def build_contour_object(**kwargs: Any) -> Any:
 
 
 def build_phrase(**kwargs: Any) -> Any:
-    from vocalchart.chart import Phrase  # local import: only ultrastar needs it
+    from practicechart.chart import Phrase  # local import: only ultrastar needs it
     return build_dataclass(Phrase, **kwargs)

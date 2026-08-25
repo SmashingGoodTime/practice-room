@@ -41,17 +41,17 @@ AUDIO_EXTENSIONS = (".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".
 
 
 def default_library_root() -> Path:
-    """%APPDATA%\\VocalTrainer\\songs on Windows, ~/.local/share/... elsewhere.
+    """%APPDATA%\\PracticeRoom\\songs on Windows, ~/.local/share/... elsewhere.
 
     Matches DESIGN.md section 3: the plugin resolves its library root from a
-    juce::PropertiesFile under userApplicationDataDirectory/VocalTrainer.
+    juce::PropertiesFile under userApplicationDataDirectory/PracticeRoom.
     """
     appdata = os.environ.get("APPDATA")
     if appdata:
-        return Path(appdata) / "VocalTrainer" / "songs"
+        return Path(appdata) / "PracticeRoom" / "songs"
     xdg = os.environ.get("XDG_DATA_HOME")
     base = Path(xdg) if xdg else Path.home() / ".local" / "share"
-    return base / "VocalTrainer" / "songs"
+    return base / "PracticeRoom" / "songs"
 
 
 def sha1_of_file(path: str | Path, chunk_size: int = 1 << 20) -> str:

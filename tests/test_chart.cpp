@@ -65,7 +65,7 @@ namespace
 
 int main()
 {
-    std::cout << "vocal-trainer chart tests\n"
+    std::cout << "practice-room chart tests\n"
               << "-------------------------" << std::endl;
 
     //==========================================================================
@@ -78,17 +78,17 @@ int main()
         // evaluation order is unspecified — which prints a value that disagrees
         // with the assertion and sends you hunting a bug that is not there.
         int oct = 0;
-        auto folded = vt::foldOntoTarget (48.0f, 60.0f, oct);
+        auto folded = pr::foldOntoTarget (48.0f, 60.0f, oct);
         check (near (folded, 60.0f, 1.0e-4) && oct == -1,
                "octave fold: an octave below reads as the target",
                "folded=" + juce::String (folded) + " oct=" + juce::String (oct));
 
-        folded = vt::foldOntoTarget (72.0f, 60.0f, oct);
+        folded = pr::foldOntoTarget (72.0f, 60.0f, oct);
         check (near (folded, 60.0f, 1.0e-4) && oct == 1,
                "octave fold: an octave above reads as the target",
                "folded=" + juce::String (folded) + " oct=" + juce::String (oct));
 
-        folded = vt::foldOntoTarget (60.25f, 60.0f, oct);
+        folded = pr::foldOntoTarget (60.25f, 60.0f, oct);
         check (near (folded, 60.25f, 1.0e-4) && oct == 0,
                "octave fold: a small error is left alone",
                "folded=" + juce::String (folded));
@@ -96,13 +96,13 @@ int main()
         // Exactly a tritone is genuinely ambiguous — +6 and -6 are equidistant,
         // so either fold is correct. What must NOT happen is a wild result. The
         // discontinuity is inherent to octave folding, not a defect.
-        folded = vt::foldOntoTarget (66.0f, 60.0f, oct);
+        folded = pr::foldOntoTarget (66.0f, 60.0f, oct);
         check (std::abs (folded - 60.0f) <= 6.0f + 1.0e-4f,
                "octave fold: tritone stays within half an octave",
                "folded=" + juce::String (folded) + " oct=" + juce::String (oct));
 
         const auto nan = std::numeric_limits<float>::quiet_NaN();
-        folded = vt::foldOntoTarget (nan, 60.0f, oct);
+        folded = pr::foldOntoTarget (nan, 60.0f, oct);
         check (std::isnan (folded) && oct == 0,
                "octave fold: NaN passes through as NaN");
 
@@ -112,7 +112,7 @@ int main()
 
         for (int semis = -36; semis <= 36; ++semis)
         {
-            const auto f = vt::foldOntoTarget (60.0f + (float) semis, 60.0f, oct);
+            const auto f = pr::foldOntoTarget (60.0f + (float) semis, 60.0f, oct);
 
             if (std::abs (f - 60.0f) > 6.0f + 1.0e-4f)
                 allWithin = false;
@@ -120,9 +120,9 @@ int main()
 
         check (allWithin, "octave fold: holds across +/-3 octaves");
 
-        check (near (vt::centsFromTarget (47.5f, 60.0f), -50.0f, 0.01f),
+        check (near (pr::centsFromTarget (47.5f, 60.0f), -50.0f, 0.01f),
                "centsFromTarget: octave-folded cents are signed and correct",
-               juce::String (vt::centsFromTarget (47.5f, 60.0f)) + " cents");
+               juce::String (pr::centsFromTarget (47.5f, 60.0f)) + " cents");
     }
 
     //==========================================================================
@@ -132,7 +132,7 @@ int main()
     // now-line ran on the backing track's CHART clock.
     //==========================================================================
     {
-        vt::TimelineMap map;
+        pr::TimelineMap map;
         map.historySeconds = 2.0;
         map.lookaheadSeconds = 3.5;
 
@@ -202,13 +202,13 @@ int main()
         // The uncompensated case, for reference: the app writes chart second
         // 5.0 to the device, and a sample stamped at that same instant maps
         // straight onto it.
-        vt::TimelineMap raw;
+        pr::TimelineMap raw;
         raw.streamNow = 2400.0;
         raw.chartNow  = 5.0;
         check (near (raw.chartTimeFor (2400.0), 5.0, 1.0e-9),
                "latency: with no offsets the newest sample maps to chartNow");
 
-        vt::TimelineMap map;
+        pr::TimelineMap map;
         map.streamNow = 2400.0 + kInputLatency;    // input goes onto streamNow
         map.chartNow  = 5.0    - kOutputLatency;   // output comes off chartNow
 
@@ -250,15 +250,15 @@ int main()
     // Credit ramp (DESIGN.md section 6).
     //==========================================================================
     {
-        check (near (vt::pitchCredit (0.0f, 25.0f, 100.0f), 1.0f, 1.0e-4),
+        check (near (pr::pitchCredit (0.0f, 25.0f, 100.0f), 1.0f, 1.0e-4),
                "credit: dead on = full credit");
-        check (near (vt::pitchCredit (25.0f, 25.0f, 100.0f), 1.0f, 1.0e-4),
+        check (near (pr::pitchCredit (25.0f, 25.0f, 100.0f), 1.0f, 1.0e-4),
                "credit: exactly at tFull = still full credit");
-        check (near (vt::pitchCredit (62.5f, 25.0f, 100.0f), 0.5f, 1.0e-3),
+        check (near (pr::pitchCredit (62.5f, 25.0f, 100.0f), 0.5f, 1.0e-3),
                "credit: halfway between thresholds = half credit");
-        check (near (vt::pitchCredit (100.0f, 25.0f, 100.0f), 0.0f, 1.0e-4),
+        check (near (pr::pitchCredit (100.0f, 25.0f, 100.0f), 0.0f, 1.0e-4),
                "credit: at tZero = no credit");
-        check (near (vt::pitchCredit (-62.5f, 25.0f, 100.0f), 0.5f, 1.0e-3),
+        check (near (pr::pitchCredit (-62.5f, 25.0f, 100.0f), 0.5f, 1.0e-3),
                "credit: symmetric for flat and sharp");
     }
 
@@ -271,13 +271,13 @@ int main()
     if (! chartFile.existsAsFile())
     {
         std::cout << "[SKIP] songs/synth-demo/chart.json not found - run:\n"
-                  << "         .venv/Scripts/python -m vocalchart.cli build songs/synth-demo\n"
+                  << "         .venv/Scripts/python -m practicechart.cli build songs/synth-demo\n"
                   << "       (chart parsing tests skipped)" << std::endl;
     }
     else
     {
         juce::String error;
-        auto chart = vt::Chart::loadFrom (chartFile, error);
+        auto chart = pr::Chart::loadFrom (chartFile, error);
 
         check (chart != nullptr, "chart: parses the pipeline's real chart.json", error);
 
@@ -419,15 +419,15 @@ int main()
         juce::var parsed;
 
         juce::JSON::parse ("{\"schemaVersion\":\"1.0\",\"notes\":[]}", parsed);
-        check (vt::Chart::parse (parsed, error) == nullptr && error.isNotEmpty(),
+        check (pr::Chart::parse (parsed, error) == nullptr && error.isNotEmpty(),
                "robustness: empty note list is rejected with a message");
 
         juce::JSON::parse ("{\"schemaVersion\":\"9.0\",\"notes\":[{\"midi\":60,"
                            "\"startSeconds\":0,\"durationSeconds\":1}]}", parsed);
-        check (vt::Chart::parse (parsed, error) == nullptr,
+        check (pr::Chart::parse (parsed, error) == nullptr,
                "robustness: a future schemaVersion is refused, not misread");
 
-        check (vt::Chart::parse (juce::var (42), error) == nullptr,
+        check (pr::Chart::parse (juce::var (42), error) == nullptr,
                "robustness: non-object JSON is rejected");
     }
 
@@ -446,7 +446,7 @@ int main()
         const auto original = findRepoRoot().getChildFile ("songs/synth-demo/chart.json");
 
         juce::String error;
-        auto chart = vt::Chart::loadFrom (original, error);
+        auto chart = pr::Chart::loadFrom (original, error);
 
         if (chart == nullptr)
         {
@@ -527,14 +527,14 @@ int main()
 
             //-------------------------------------------------- round trip
             const auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                                 .getChildFile ("vt_chart_writer_test")
+                                 .getChildFile ("pr_chart_writer_test")
                                  .getChildFile ("chart.json");
 
             temp.deleteFile();
             temp.getSiblingFile ("chart.json.bak").deleteFile();
 
             juce::String saveError;
-            const auto saved = vt::ChartWriter::save (*chart, temp, saveError);
+            const auto saved = pr::ChartWriter::save (*chart, temp, saveError);
 
             check (saved, "write: the edited chart saves", saveError);
 
@@ -604,7 +604,7 @@ int main()
                    lyricSourceOut);
 
             //------------------------------------------------ reload the edit
-            auto reloaded = vt::Chart::loadFrom (temp, error);
+            auto reloaded = pr::Chart::loadFrom (temp, error);
 
             check (reloaded != nullptr, "write: the saved chart parses again", error);
 
@@ -631,7 +631,7 @@ int main()
             // Saving over an existing file must leave a .bak behind: hand-editing
             // a chart is exactly where one mis-click wants an undo.
             chart->setNoteSyllable (0, "AGAIN");
-            vt::ChartWriter::save (*chart, temp, saveError);
+            pr::ChartWriter::save (*chart, temp, saveError);
 
             check (temp.getSiblingFile ("chart.json.bak").existsAsFile(),
                    "write: the previous version is kept as chart.json.bak");
@@ -651,7 +651,7 @@ int main()
                            "\"startSeconds\":0,\"durationSeconds\":1}]}", parsed);
 
         juce::String error;
-        auto single = vt::Chart::parse (parsed, error);
+        auto single = pr::Chart::parse (parsed, error);
 
         check (single != nullptr && ! single->removeNote (0),
                "edit: the last remaining note cannot be deleted");

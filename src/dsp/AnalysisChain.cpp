@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -258,4 +258,4 @@ bool AnalysisChain::popChunk (AudioChunk& dest) noexcept
     return true;
 }
 
-} // namespace vt
+} // namespace pr

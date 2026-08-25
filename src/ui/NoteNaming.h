@@ -36,7 +36,7 @@
 
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 /** Ableton Live shows middle C (MIDI 60) as C3, so this app does too. Anything
@@ -67,4 +67,4 @@ inline juce::String midiNoteName (int midi, bool withOctave = true)
     return name + juce::String (octave);
 }
 
-} // namespace vt
+} // namespace pr

@@ -39,7 +39,7 @@
 
 #include "LockFreeTypes.h"
 
-namespace vt
+namespace pr
 {
 
 class VoicingGate
@@ -322,4 +322,4 @@ private:
     bool   lastAccepted = false;
 };
 
-} // namespace vt
+} // namespace pr

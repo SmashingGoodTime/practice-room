@@ -5,7 +5,7 @@
 // number written down in two places, which is how the two would drift.
 #include "../exercise/ExerciseLibrary.h"
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -22,9 +22,10 @@ namespace
     constexpr const char* kExerciseRootMidi  = "exerciseRootMidi";
     constexpr const char* kExerciseBpm       = "exerciseBpm";
     constexpr const char* kExerciseLengthSec = "exerciseLengthSeconds";
+    constexpr const char* kInstrument        = "instrument";
 
     /** How far up from the executable to look for the repo. A Release build
-        lands in build/VocalTrainer_artefacts/Release/Standalone/, which is four
+        lands in build/PracticeRoom_artefacts/Release/Standalone/, which is four
         levels down; six gives room for a differently-nested build tree without
         wandering off into C:\. */
     constexpr int kMaxParentHops = 6;
@@ -34,9 +35,9 @@ namespace
 
         juce::PropertiesFile::Options builds its Linux path as `~/<folderName>`
         and ignores userApplicationDataDirectory entirely, so the stock default
-        is a VISIBLE ~/VocalTrainer/ — while theme.json (Theme.cpp) and the
+        is a VISIBLE ~/PracticeRoom/ — while theme.json (Theme.cpp) and the
         song-library fallback (defaultLibraryRoot, below) both sit under
-        ~/.config/VocalTrainer/. Three pieces of state for one app, in two
+        ~/.config/PracticeRoom/. Three pieces of state for one app, in two
         places, one of them not hidden and not XDG-conformant.
 
         Deriving the path from userApplicationDataDirectory puts all three in one
@@ -79,9 +80,9 @@ namespace
 AppSettings::AppSettings()
 {
     juce::PropertiesFile::Options options;
-    options.applicationName     = "VocalTrainer";
+    options.applicationName     = "PracticeRoom";
     options.filenameSuffix      = ".settings";
-    options.folderName          = "VocalTrainer";
+    options.folderName          = "PracticeRoom";
     options.osxLibrarySubFolder = "Application Support";
 
     // Autosave on a timer as well as on demand, so a setting survives a crash
@@ -90,7 +91,7 @@ AppSettings::AppSettings()
     options.storageFormat            = juce::PropertiesFile::storeAsXML;
 
    #if JUCE_LINUX || JUCE_BSD
-    // getDefaultFile() would hand back ~/VocalTrainer/VocalTrainer.settings here.
+    // getDefaultFile() would hand back ~/PracticeRoom/PracticeRoom.settings here.
     // Take the XDG path instead, carrying any existing file across on the way.
     const auto settingsFile = xdgSettingsFile (options);
     migrateLegacySettingsFile (options.getDefaultFile(), settingsFile);
@@ -123,7 +124,7 @@ juce::File AppSettings::getSettingsFile() const
 juce::File AppSettings::defaultLibraryRoot()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-              .getChildFile ("VocalTrainer")
+              .getChildFile ("PracticeRoom")
               .getChildFile ("songs");
 }
 
@@ -141,7 +142,7 @@ juce::File AppSettings::detectRepoSongsDirectory()
 
         const auto looksLikeTheRepo = dir.getChildFile ("CMakeLists.txt").existsAsFile()
                                    || dir.getChildFile ("docs").getChildFile ("DESIGN.md").existsAsFile()
-                                   || dir.getChildFile ("python").getChildFile ("vocalchart").isDirectory();
+                                   || dir.getChildFile ("python").getChildFile ("practicechart").isDirectory();
 
         if (songs.isDirectory() && looksLikeTheRepo)
             return songs;
@@ -266,7 +267,7 @@ juce::File AppSettings::getTakesDirectory (const juce::File& songDirectory,
                           : juce::String ("unsorted");
 
     auto fallback = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                       .getChildFile ("VocalTrainer")
+                       .getChildFile ("PracticeRoom")
                        .getChildFile ("takes")
                        .getChildFile (safeId);
 
@@ -380,4 +381,27 @@ void AppSettings::setExerciseLengthSeconds (int seconds)
         props->setValue (kExerciseLengthSec, juce::jlimit (20, 600, seconds));
 }
 
-} // namespace vt
+//==============================================================================
+juce::String AppSettings::getInstrument() const
+{
+    if (props == nullptr)
+        return Instruments::getDefault().name;
+
+    // An unknown stored value falls back to the default rather than being
+    // passed on — nothing downstream should ever have to invent a sixth
+    // instrument because a settings file was hand-edited.
+    const auto stored = props->getValue (kInstrument, Instruments::getDefault().name);
+
+    return Instruments::findByName (stored) != nullptr ? stored
+                                                       : Instruments::getDefault().name;
+}
+
+void AppSettings::setInstrument (const juce::String& name)
+{
+    if (props == nullptr || Instruments::findByName (name) == nullptr)
+        return;
+
+    props->setValue (kInstrument, name);
+}
+
+} // namespace pr

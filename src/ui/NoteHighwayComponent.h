@@ -43,7 +43,7 @@
 #include "../chart/TimelineMap.h"
 #include "../score/TakeScorer.h"
 
-namespace vt
+namespace pr
 {
 
 class NoteHighwayComponent : public juce::Component
@@ -267,6 +267,13 @@ private:
                         float cy, float barHeight, juce::Colour interior,
                         float alphaScale);
 
+    /** The note's syllable, drawn just BELOW its bar (or above it when there is
+        no room below), so reading the words and reading the pitch are one
+        glance at one place. Coloured by sung / active / upcoming exactly as the
+        fixed lyric strip colours them, so the two never disagree. */
+    void paintSyllable (juce::Graphics&, const ChartNote&, float x0, float w,
+                        float cy, float barHeight, bool active, bool finished);
+
     //==========================================================================
     Theme& theme;
     const Chart* chart = nullptr;
@@ -307,4 +314,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NoteHighwayComponent)
 };
 
-} // namespace vt
+} // namespace pr

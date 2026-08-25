@@ -2,7 +2,7 @@
   ==============================================================================
 
     Theme.cpp
-    Vocal Trainer — M1
+    Practice Room — M1
 
   ==============================================================================
 */
@@ -11,7 +11,7 @@
 
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -255,7 +255,8 @@ namespace
         v.dotDiameterPx         = 9.0f;
         v.upcomingBarAlpha      = 0.50f;
         v.haloAlpha             = 0.18f;
-        v.noteNameHeightPx      = 12.0f;
+        v.noteNameHeightPx      = 16.0f;
+        v.syllableHeightPx      = 17.0f;
 
         return v;
     }
@@ -492,7 +493,7 @@ juce::File Theme::getThemeFile()
 {
     // On Windows this is %APPDATA% (Roaming).
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-              .getChildFile ("VocalTrainer")
+              .getChildFile ("PracticeRoom")
               .getChildFile ("theme.json");
 }
 
@@ -573,6 +574,8 @@ bool Theme::writeValuesToFile (const ThemeValues& d)
     setProp (highway, "noteNameHeightPx",        d.noteNameHeightPx);
     setProp (highway, "noteNameMinBarWidthPx",   d.noteNameMinBarWidthPx);
     setProp (highway, "noteNameAlpha",           d.noteNameAlpha);
+    setProp (highway, "showSyllablesOnHighway",  d.showSyllablesOnHighway);
+    setProp (highway, "syllableHeightPx",        d.syllableHeightPx);
 
     juce::DynamicObject::Ptr piano (new juce::DynamicObject());
     setProp (piano, "showPianoKeyboard",  d.showPianoKeyboard);
@@ -608,7 +611,7 @@ bool Theme::writeValuesToFile (const ThemeValues& d)
     setProp (smoothing, "freeSingRecentreSemis", d.freeSingRecentreSemis);
 
     juce::DynamicObject::Ptr root (new juce::DynamicObject());
-    setProp (root, "_comment", juce::String ("Vocal Trainer theme. Saved changes are picked up within 250 ms; "
+    setProp (root, "_comment", juce::String ("Practice Room theme. Saved changes are picked up within 250 ms; "
                                              "no rebuild needed. Delete this file to restore defaults. "
                                              "Colours are #RRGGBB or #AARRGGBB. 'preset' names the built-in "
                                              "theme this started from and is only used to tick the Theme menu; "
@@ -779,6 +782,8 @@ bool Theme::loadFrom (const juce::File& file)
     v.noteNameHeightPx         = juce::jlimit (5.0f,  40.0f, readFloat (highway, "noteNameHeightPx",        d.noteNameHeightPx));
     v.noteNameMinBarWidthPx    = juce::jlimit (0.0f, 400.0f, readFloat (highway, "noteNameMinBarWidthPx",   d.noteNameMinBarWidthPx));
     v.noteNameAlpha            = juce::jlimit (0.0f,  1.0f,  readFloat (highway, "noteNameAlpha",           d.noteNameAlpha));
+    v.showSyllablesOnHighway   =                             readBool  (highway, "showSyllablesOnHighway",  d.showSyllablesOnHighway);
+    v.syllableHeightPx         = juce::jlimit (8.0f, 40.0f,  readFloat (highway, "syllableHeightPx",        d.syllableHeightPx));
 
     v.showPianoKeyboard        =                             readBool  (piano, "showPianoKeyboard",  d.showPianoKeyboard);
     v.pianoWidthPx             = juce::jlimit (24,    400,   readInt   (piano, "widthPx",            d.pianoWidthPx));
@@ -845,4 +850,4 @@ void Theme::timerCallback()
         sendChangeMessage();
 }
 
-} // namespace vt
+} // namespace pr

@@ -49,7 +49,7 @@
 #include <atomic>
 #include <memory>
 
-namespace vt
+namespace pr
 {
 
 class BackingPlayer
@@ -231,7 +231,7 @@ private:
     static std::unique_ptr<juce::MemoryAudioSource> makeMemorySource (const juce::AudioBuffer<float>&);
 
     juce::AudioFormatManager formatManager;
-    juce::TimeSliceThread readAheadThread { "vt-backing-read" };
+    juce::TimeSliceThread readAheadThread { "pr-backing-read" };
 
     std::unique_ptr<juce::AudioFormatReaderSource> readerSource;
     std::unique_ptr<juce::MemoryAudioSource>       memorySource;   // generated backing
@@ -283,4 +283,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BackingPlayer)
 };
 
-} // namespace vt
+} // namespace pr

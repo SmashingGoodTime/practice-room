@@ -41,7 +41,7 @@
 #include <atomic>
 #include <memory>
 
-namespace vt
+namespace pr
 {
 
 class TakeRecorder
@@ -110,7 +110,7 @@ public:
 private:
     static juce::File sidecarFor (const juce::File& takeFile);
 
-    juce::TimeSliceThread writerThread { "vt-take-writer" };
+    juce::TimeSliceThread writerThread { "pr-take-writer" };
     std::unique_ptr<juce::AudioFormatWriter::ThreadedWriter> threadedWriter;
 
     /** Read on the audio thread, written on the message thread under the lock.
@@ -131,4 +131,4 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TakeRecorder)
 };
 
-} // namespace vt
+} // namespace pr

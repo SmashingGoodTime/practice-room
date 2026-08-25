@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -427,4 +427,4 @@ void TransportBarComponent::mouseMove (const juce::MouseEvent& e)
     }
 }
 
-} // namespace vt
+} // namespace pr

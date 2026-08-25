@@ -145,11 +145,11 @@ std::vector<float> makeSignal (SignalType type,
 //==============================================================================
 struct Frame
 {
-    float rawFracMidi  = vt::kUnvoiced;   // detector output, before gating
+    float rawFracMidi  = pr::kUnvoiced;   // detector output, before gating
     float freqHz       = 0.0f;
     float clarity      = 0.0f;
-    float gatedFracMidi = vt::kUnvoiced;  // after voicing/clarity gate + median
-    float smoothed     = vt::kUnvoiced;   // after the 1-Euro filter
+    float gatedFracMidi = pr::kUnvoiced;  // after voicing/clarity gate + median
+    float smoothed     = pr::kUnvoiced;   // after the 1-Euro filter
     float rmsDb        = -120.0f;
     bool  gateOpen     = false;
 };
@@ -158,11 +158,11 @@ struct Frame
     VoicingGate (level + clarity + 3-tap median) -> OneEuroFilter. */
 std::vector<Frame> runChain (const std::vector<float>& hostSignal,
                              double hostRate,
-                             double searchMinHz = vt::PitchDetectorMPM::kDefaultMinHz,
-                             double searchMaxHz = vt::PitchDetectorMPM::kDefaultMaxHz,
+                             double searchMinHz = pr::PitchDetectorMPM::kDefaultMinHz,
+                             double searchMaxHz = pr::PitchDetectorMPM::kDefaultMaxHz,
                              int hostBlockSize = 512)
 {
-    vt::AnalysisChain chain;
+    pr::AnalysisChain chain;
     chain.prepare (hostRate, hostBlockSize);
 
     // Drain the chain into a contiguous 16 kHz buffer, checking the timestamps
@@ -181,7 +181,7 @@ std::vector<Frame> runChain (const std::vector<float>& hostSignal,
         const auto n = (int) std::min<int64_t> (hostBlockSize, total - pos);
         chain.processBlock (&hostSignal[(size_t) pos], n, pos);
 
-        vt::AudioChunk chunk;
+        pr::AudioChunk chunk;
 
         while (chain.popChunk (chunk))
         {
@@ -199,34 +199,34 @@ std::vector<Frame> runChain (const std::vector<float>& hostSignal,
         std::printf ("      WARNING: chunk timestamps were not monotonic\n");
 
     // Worker-thread equivalent: 1024-sample window, 128-sample hop.
-    vt::PitchDetectorMPM detector;
-    detector.prepare (vt::kAnalysisWindow);
+    pr::PitchDetectorMPM detector;
+    detector.prepare (pr::kAnalysisWindow);
     detector.setSearchRangeHz (searchMinHz, searchMaxHz);
 
-    vt::VoicingGate gate;
-    gate.prepare (vt::kAnalysisRate);
+    pr::VoicingGate gate;
+    gate.prepare (pr::kAnalysisRate);
 
-    vt::OneEuroFilter smoother;
-    smoother.prepare (vt::kAnalysisRate / (double) vt::kAnalysisHop);   // 125 Hz
+    pr::OneEuroFilter smoother;
+    smoother.prepare (pr::kAnalysisRate / (double) pr::kAnalysisHop);   // 125 Hz
 
     std::vector<Frame> frames;
-    frames.reserve (lo.size() / (size_t) vt::kAnalysisHop + 1);
+    frames.reserve (lo.size() / (size_t) pr::kAnalysisHop + 1);
 
     int cursor = 0;
 
-    while (cursor + vt::kAnalysisHop <= (int) lo.size())
+    while (cursor + pr::kAnalysisHop <= (int) lo.size())
     {
-        gate.pushHop (&lo[(size_t) cursor], vt::kAnalysisHop);
-        cursor += vt::kAnalysisHop;
+        gate.pushHop (&lo[(size_t) cursor], pr::kAnalysisHop);
+        cursor += pr::kAnalysisHop;
 
-        if (cursor < vt::kAnalysisWindow)
+        if (cursor < pr::kAnalysisWindow)
             continue;
 
-        const auto result = detector.process (&lo[(size_t) (cursor - vt::kAnalysisWindow)],
-                                              vt::kAnalysisWindow);
+        const auto result = detector.process (&lo[(size_t) (cursor - pr::kAnalysisWindow)],
+                                              pr::kAnalysisWindow);
 
         Frame f;
-        f.rawFracMidi   = result.valid ? result.fracMidi : vt::kUnvoiced;
+        f.rawFracMidi   = result.valid ? result.fracMidi : pr::kUnvoiced;
         f.freqHz        = result.valid ? result.frequencyHz : 0.0f;
         f.clarity       = result.valid ? result.clarity : 0.0f;
         f.gatedFracMidi = gate.process (f.rawFracMidi, f.clarity);
@@ -410,7 +410,7 @@ void case4_whiteNoiseRejected()
     {
         claritySum += (double) f.clarity;
 
-        if (f.clarity >= vt::VoicingGate::kClarityThreshold)
+        if (f.clarity >= pr::VoicingGate::kClarityThreshold)
             ++clarityAbove;
     }
 
@@ -418,7 +418,7 @@ void case4_whiteNoiseRejected()
     const auto meanClar = frames.empty() ? 0.0 : claritySum / (double) frames.size();
     const auto ok = frames.size() > 50
                  && voiced < 0.15
-                 && meanClar < (double) vt::VoicingGate::kClarityThreshold;
+                 && meanClar < (double) pr::VoicingGate::kClarityThreshold;
 
     report ("white noise rejected (low clarity -> NaN)", ok,
             fmt2 ("voiced fraction %.3f (want <0.15), mean clarity %.3f (want <0.85)",
@@ -453,8 +453,8 @@ void case6_supportingInvariants()
 
     // 6a. The window-centre helper must scale by hostRate / 16000, not 1.
     {
-        const auto centre48 = vt::AnalysisChain::hostSampleAtWindowCentre (0, 48000.0);
-        const auto centre44 = vt::AnalysisChain::hostSampleAtWindowCentre (0, 44100.0);
+        const auto centre48 = pr::AnalysisChain::hostSampleAtWindowCentre (0, 48000.0);
+        const auto centre44 = pr::AnalysisChain::hostSampleAtWindowCentre (0, 44100.0);
         const bool ok = (centre48 == 1536) && (centre44 == 1411);
 
         report ("hostSampleAtWindowCentre scaling", ok,
@@ -512,14 +512,14 @@ void case6_supportingInvariants()
     // 6d. The 1-Euro filter must be transparent to NaN and must not smear
     //     across an unvoiced gap.
     {
-        vt::OneEuroFilter f;
+        pr::OneEuroFilter f;
         f.prepare (125.0);
 
         for (int i = 0; i < 50; ++i)
             f.process (60.0f);
 
         const auto beforeGap = f.process (60.0f);
-        const auto duringGap = f.process (vt::kUnvoiced);
+        const auto duringGap = f.process (pr::kUnvoiced);
         const auto afterGap  = f.process (72.0f);
 
         const bool ok = std::isfinite (beforeGap)
@@ -538,7 +538,7 @@ void case6_supportingInvariants()
 //==============================================================================
 int main()
 {
-    std::printf ("vocal-trainer DSP core tests\n");
+    std::printf ("practice-room DSP core tests\n");
     std::printf ("----------------------------\n");
 
     case1_resamplingRateTrap();

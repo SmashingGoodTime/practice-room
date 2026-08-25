@@ -13,14 +13,14 @@
     the app is standalone only: the backing track owns the clock, and every
     timestamp is expressed in the free-running device-sample domain below.
 
-    Everything in the project lives in namespace vt.
+    Everything in the project lives in namespace pr.
 */
 
 #include <atomic>
 #include <cstdint>
 #include <limits>
 
-namespace vt
+namespace pr
 {
 
 //==============================================================================
@@ -62,4 +62,4 @@ inline constexpr int kAnalysisHop = kChunkSize;
 /** Convenience: the NaN used to mean "unvoiced / rejected" throughout. */
 inline constexpr float kUnvoiced = std::numeric_limits<float>::quiet_NaN();
 
-} // namespace vt
+} // namespace pr

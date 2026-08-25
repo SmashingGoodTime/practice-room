@@ -1,6 +1,6 @@
 #include "ChartWriter.h"
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -170,7 +170,7 @@ juce::var ChartWriter::toJson (const Chart& chart, const juce::var& originalJson
 
     // Records that a human edited this, without pretending the whole chart was
     // hand-made: the pipeline's own generator fields are merged in below.
-    generator->setProperty ("editedBy", "VocalTrainer chart editor");
+    generator->setProperty ("editedBy", "PracticeRoom chart editor");
     generator->setProperty ("editedAt", juce::Time::getCurrentTime().toISO8601 (true));
 
     mergeUnknownProperties (*generator, childOf (originalJson, "generator"));
@@ -258,4 +258,4 @@ bool ChartWriter::save (const Chart& chart, const juce::File& target, juce::Stri
     return true;
 }
 
-} // namespace vt
+} // namespace pr

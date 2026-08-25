@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vt
+namespace pr
 {
 
 namespace
@@ -759,6 +759,8 @@ void NoteHighwayComponent::paintNotes (juce::Graphics& g, juce::Rectangle<float>
             if (n.id == selectedNoteId)
                 paintSelection (g, x0, cy, w, haloHeight);
 
+            paintSyllable (g, n, x0, w, cy, barHeight, active, finished);
+
             continue;
         }
 
@@ -804,6 +806,8 @@ void NoteHighwayComponent::paintNotes (juce::Graphics& g, juce::Rectangle<float>
                                           : juce::Colours::transparentBlack,
                            score->hasData ? 1.0f : 0.55f);
 
+            paintSyllable (g, n, x0, w, cy, barHeight, active, finished);
+
             if (n.id == selectedNoteId)
                 paintSelection (g, x0, cy, w, haloHeight);
 
@@ -824,6 +828,8 @@ void NoteHighwayComponent::paintNotes (juce::Graphics& g, juce::Rectangle<float>
         }
 
         paintNoteName (g, n, x0, w, cy, barHeight, fill, active ? 1.0f : 0.85f);
+
+        paintSyllable (g, n, x0, w, cy, barHeight, active, finished);
 
         if (n.id == selectedNoteId)
             paintSelection (g, x0, cy, w, haloHeight);
@@ -905,6 +911,59 @@ void NoteHighwayComponent::paintNoteName (juce::Graphics& g, const ChartNote& n,
                         .withAlpha (juce::jlimit (0.0f, 1.0f, v.noteNameAlpha * alphaScale)));
     g.setFont (font);
     g.drawText (name, juce::Rectangle<float> (x0, top, w, h),
+                juce::Justification::centred, false);
+}
+
+//==============================================================================
+void NoteHighwayComponent::paintSyllable (juce::Graphics& g, const ChartNote& n,
+                                          float x0, float w, float cy, float barHeight,
+                                          bool active, bool finished)
+{
+    const auto& v = theme.get();
+
+    if (! v.showSyllablesOnHighway || n.syllable.isEmpty())
+        return;
+
+    const auto textH = juce::jmax (8.0f, v.syllableHeightPx);
+    const juce::Font font { juce::FontOptions (textH, juce::Font::bold) };
+
+    // MEASURED, like the note names. A syllable is allowed to overhang its own
+    // bar by a little — at real song tempos most bars are far narrower than one
+    // word — but past double the bar's width it would be sitting under some
+    // OTHER note, which mislabels two notes at once. The active syllable is
+    // exempt: it must always be readable, it is the one being sung right now.
+    const auto textW = juce::GlyphArrangement::getStringWidth (font, n.syllable);
+
+    if (! active && textW > w * 2.0f + 12.0f)
+        return;
+
+    //-------------------------------------------------------------------------
+    // Below the bar by preference — that side stays clear of the trace, which
+    // rides ON the bars. When the bar sits too near the bottom edge for the
+    // text to fit, flip above rather than letting the clip region amputate it.
+    //-------------------------------------------------------------------------
+    auto top = cy + barHeight * 0.5f + 2.0f;
+
+    if (top + textH > (float) getHeight())
+        top = cy - barHeight * 0.5f - textH - 2.0f;
+
+    if (top < 0.0f)
+        return;
+
+    juce::Colour colour = v.lyricPending.brighter (0.25f);
+
+    if (finished)
+        colour = v.lyricSung.withAlpha (0.45f);
+    else if (active)
+        colour = v.lyricActiveWipe;
+
+    const auto centreX = x0 + w * 0.5f;
+
+    g.setColour (colour.withAlpha (juce::jmin (1.0f, colour.getFloatAlpha() + 0.15f)));
+    g.setFont (font);
+    g.drawText (n.syllable,
+                juce::Rectangle<float> (centreX - (float) textW * 0.5f - 4.0f, top,
+                                        (float) textW + 8.0f, textH),
                 juce::Justification::centred, false);
 }
 
@@ -1102,9 +1161,9 @@ void NoteHighwayComponent::paintOverChildren (juce::Graphics& g)
     {
         g.setColour (v.textDim);
         g.setFont (juce::FontOptions (14.0f));
-        g.drawText ("No chart loaded  -  build one with:  vocalchart build songs/<id>",
+        g.drawText ("No chart loaded  -  build one with:  practicechart build songs/<id>",
                     getLocalBounds(), juce::Justification::centred, false);
     }
 }
 
-} // namespace vt
+} // namespace pr
