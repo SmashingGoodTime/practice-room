@@ -301,6 +301,25 @@ private:
     void showCallout (juce::Component& panel, const juce::Component& anchor,
                       std::unique_ptr<juce::CallOutBox>& slot);
 
+    /** Shows `panel` in a CallOutBox in the MIDDLE of the window, arrowless.
+
+        For the one panel that is not a control's annotation but a thing you
+        stop and read. A call-out pinned to the Exercises button put a page of
+        text against the top-left corner, which on a full-screen window is the
+        far edge of a metre of glass. */
+    void showCentredCallout (juce::Component& panel,
+                             std::unique_ptr<juce::CallOutBox>& slot);
+
+    /** The modal plumbing both of the above share. `targetArea` is in THIS
+        component's coordinates, which is what CallOutBox wants when it is
+        given a parent. */
+    void showCalloutAt (juce::Component& panel, juce::Rectangle<int> targetArea,
+                        std::unique_ptr<juce::CallOutBox>& slot);
+
+    /** Width of the toggle column in the Levels call-out, measured from the
+        labels themselves rather than tabulated. */
+    int levelsLabelColumnWidth() const;
+
     /** True when the controls need a second row: chart mode on a window too
         narrow to hold the transport beside the library buttons. */
     bool usesTwoRows() const noexcept;

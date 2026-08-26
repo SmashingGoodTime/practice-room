@@ -106,6 +106,10 @@ namespace
         protect it, and the failure mode is a control clipped off the right-hand
         edge that the singer only finds out about when they reach for it. */
     constexpr int kSingleRowMinWidth = 790;
+
+    /** One row of the Levels call-out: a toggle beside its slider. Shared by
+        the sizing and the layout, which have to agree about the tick box. */
+    constexpr int kLevelsRowHeight = 26;
 }
 
 //==============================================================================
@@ -1889,26 +1893,60 @@ void MainComponent::showThemeMenu()
                         });
 }
 
+int MainComponent::levelsLabelColumnWidth() const
+{
+    //--------------------------------------------------------------------------
+    // MEASURED, NOT TABULATED — the same lesson resized() already learned about
+    // the toolbar, arrived at again one panel later.
+    //
+    // 74 px did not fit "Monitor" in ANY theme, including the 14 px default:
+    // the tick box and its gap eat a third of the column before a letter is
+    // drawn. drawToggleButton asks for one line with no horizontal squash, and
+    // GlyphArrangement ELLIPSISES rather than shrinking when it is given both —
+    // so the word came out as "Mo...", silently, on the panel whose whole job
+    // is to say which of the two sliders is which.
+    //
+    // The bill is the tick box, the gap after it, and the widest of the labels —
+    // both rows share one column so the two sliders start in the same place.
+    //--------------------------------------------------------------------------
+    const auto& t = theme->get();
+    const juce::Font uiFont { juce::FontOptions (t.uiFontPx) };
+
+    // The geometry drawToggleButton lays the tick box out with, for a row of
+    // kLevelsRowHeight.
+    const auto boxWidth = juce::jmin (kLevelsRowHeight - 4, juce::roundToInt (t.uiFontPx) + 3);
+    const auto textLeft = 1 + boxWidth + t.uiSpacingPx / 2 + 2;
+
+    auto widest = 0;
+
+    for (auto* toggle : { &monitorToggle, &guideVocalToggle })
+        widest = juce::jmax (widest,
+                             juce::roundToInt (juce::GlyphArrangement::getStringWidth (
+                                 uiFont, toggle->getButtonText())));
+
+    return juce::jmax (74, textLeft + widest + t.uiSpacingPx);
+}
+
 void MainComponent::layoutLevelsPanel()
 {
-    constexpr int kRowHeight = 26;
-    constexpr int kLabelWidth = 74;
     constexpr int kGap = 6;
+
+    const auto labelWidth = levelsLabelColumnWidth();
 
     auto area = levelsPanel.getLocalBounds().reduced (8);
 
     if (monitorToggle.isVisible())
     {
-        auto row = area.removeFromTop (kRowHeight);
-        monitorToggle.setBounds (row.removeFromLeft (kLabelWidth));
+        auto row = area.removeFromTop (kLevelsRowHeight);
+        monitorToggle.setBounds (row.removeFromLeft (labelWidth));
         monitorLevel.setBounds (row);
         area.removeFromTop (kGap);
     }
 
     if (guideVocalToggle.isVisible())
     {
-        auto row = area.removeFromTop (kRowHeight);
-        guideVocalToggle.setBounds (row.removeFromLeft (kLabelWidth));
+        auto row = area.removeFromTop (kLevelsRowHeight);
+        guideVocalToggle.setBounds (row.removeFromLeft (labelWidth));
         guideVocalLevel.setBounds (row);
     }
 }
@@ -1921,7 +1959,13 @@ void MainComponent::showLevelsPanel()
     if (rows == 0)
         return;
 
-    levelsPanel.setSize (356, 16 + rows * 26 + (rows > 1 ? 6 : 0));
+    // The panel GROWS by whatever the words need, rather than the slider paying
+    // for them: a slider is a thing you aim at, and 266 px is what it was aimed
+    // at with.
+    constexpr int kSliderWidth = 266;
+
+    levelsPanel.setSize (16 + levelsLabelColumnWidth() + kSliderWidth,
+                         16 + rows * kLevelsRowHeight + (rows > 1 ? 6 : 0));
     layoutLevelsPanel();
 
     showCallout (levelsPanel, levelsButton, levelsCallout);
@@ -1929,6 +1973,37 @@ void MainComponent::showLevelsPanel()
 
 void MainComponent::showCallout (juce::Component& panel, const juce::Component& anchor,
                                  std::unique_ptr<juce::CallOutBox>& slot)
+{
+    showCalloutAt (panel, anchor.getBounds(), slot);
+}
+
+void MainComponent::showCentredCallout (juce::Component& panel,
+                                        std::unique_ptr<juce::CallOutBox>& slot)
+{
+    //--------------------------------------------------------------------------
+    // A ZERO-SIZE TARGET AT THE MIDDLE, then the box MOVED onto it.
+    //
+    // There is no target rectangle that yields a centred call-out, because a
+    // call-out is by definition beside its target: CallOutBox::updatePosition
+    // walks the four edges of the target area and parks the box against
+    // whichever one leaves it on screen. Aiming at the centre point gets the box
+    // NEXT to the centre — half a panel low — so the last step is done here.
+    //
+    // Re-centring also buys the plain-panel look for free. Path::addBubble grows
+    // an arrow only where the target point falls OUTSIDE the body; land it dead
+    // centre and no arrow is drawn at all, which is what a panel that points at
+    // nothing should look like.
+    //--------------------------------------------------------------------------
+    const auto centre = getLocalBounds().getCentre();
+
+    showCalloutAt (panel, { centre.x, centre.y, 0, 0 }, slot);
+
+    if (slot != nullptr)
+        slot->setBounds (slot->getBounds().withCentre (centre));
+}
+
+void MainComponent::showCalloutAt (juce::Component& panel, juce::Rectangle<int> targetArea,
+                                   std::unique_ptr<juce::CallOutBox>& slot)
 {
     // A second click on the button closes it, which is what a button that opens
     // a panel is expected to do.
@@ -1938,7 +2013,7 @@ void MainComponent::showCallout (juce::Component& panel, const juce::Component& 
         return;
     }
 
-    slot = std::make_unique<juce::CallOutBox> (panel, anchor.getBounds(), this);
+    slot = std::make_unique<juce::CallOutBox> (panel, targetArea, this);
 
     // Modal so that clicking anywhere else dismisses it — and NOT deleting
     // itself on dismissal, because the panel it displays is a member of this
@@ -2377,10 +2452,16 @@ void MainComponent::showExerciseHowTo()
                          + (diagramH > 0 ? diagramH + t.uiSpacingPx * 2 : 0)
                          + textH;
 
-    howToPanel.setSize (panelWidth, juce::jlimit (160, 620, total));
+    // Bounded by the WINDOW as well as by the 620 px that is as much text as
+    // anyone reads standing up. Centred, a box taller than the window would hang
+    // off both ends at once; anchored to the toolbar it only ever ran off the
+    // bottom, which is why this did not matter before.
+    const auto tallest = juce::jmin (620, juce::jmax (160, getHeight() - t.uiSpacingPx * 8));
+
+    howToPanel.setSize (panelWidth, juce::jlimit (160, tallest, total));
 
     layoutHowToPanel();
-    showCallout (howToPanel, exerciseButton, howToCallout);
+    showCentredCallout (howToPanel, howToCallout);
 }
 
 void MainComponent::loadExercise (const ExerciseSpec& passedSpec)
