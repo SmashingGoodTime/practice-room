@@ -355,6 +355,143 @@ int main()
             {
                 check (false, "exercise audio: the long-tone chart builds", error);
             }
+
+            //------------------------------------------------------------------
+            // REGRESSION: an eighth-note riff used to render NOTHING. The
+            // restrike loop gated even the FIRST strike on
+            // `durationSeconds - 0.4 > 0`, so any note shorter than ~0.46 s —
+            // a power riff at 96 bpm is 0.31 s per note — silently produced an
+            // empty guide deck.
+            //------------------------------------------------------------------
+            {
+                auto riffSpec = pr::ExerciseLibrary::makeDefaultSpec (
+                                    pr::ExerciseSpec::Kind::powerRiff, 52, 96);
+                auto riffChart = pr::ExerciseLibrary::buildChart (riffSpec, error);
+
+                if (riffChart != nullptr && ! riffChart->getNotes().empty())
+                {
+                    const auto riffs = pr::ExerciseAudio::renderGuideTone (*riffChart, riffSpec, kDeviceRate);
+                    const auto& note = riffChart->getNotes().front();
+
+                    check (note.durationSeconds < 0.4,
+                           "exercise audio: the short-note regression case really is short",
+                           juce::String (note.durationSeconds, 3));
+
+                    check (rangeMagnitude (riffs, note.startSeconds,
+                                           note.endSeconds() + 0.05) > 0.05f,
+                           "exercise audio: an eighth-note riff is not silent",
+                           juce::String (rangeMagnitude (riffs, note.startSeconds,
+                                                         note.endSeconds() + 0.05), 3));
+                }
+                else
+                {
+                    check (false, "exercise audio: the power-riff chart builds", error);
+                }
+            }
+
+            //------------------------------------------------------------------
+            // Drums have no pitch, but the guide deck now carries the BEAT:
+            // one synthesised kit hit per chart note. Without it the metronome
+            // was all a drummer ever heard of the groove written on their own
+            // highway.
+            //------------------------------------------------------------------
+            {
+                auto beatSpec = pr::ExerciseLibrary::makeDefaultSpec (
+                                    pr::ExerciseSpec::Kind::rockBeat, 36, 90);
+                auto beatChart = pr::ExerciseLibrary::buildChart (beatSpec, error);
+
+                if (beatChart != nullptr && ! beatChart->getNotes().empty())
+                {
+                    const auto beat = pr::ExerciseAudio::renderGuideTone (*beatChart, beatSpec, kDeviceRate);
+
+                    check (beat.getNumSamples() > 0,
+                           "exercise audio: the drum guide deck renders");
+
+                    std::cout << "DBG peak=" << beat.getMagnitude (0, beat.getNumSamples())
+                              << " samples=" << beat.getNumSamples() << "\n";
+                    {
+                        int di = 0;
+                        for (const auto& n : beatChart->getNotes())
+                        {
+                            const auto from = (int) ((n.startSeconds - 0.005) * kDeviceRate);
+                            std::cout << "DBG note " << di++ << " '" << n.syllable
+                                      << "' start " << n.startSeconds
+                                      << " dur " << n.durationSeconds
+                                      << " mag " << rangeMagnitude (beat, n.startSeconds - 0.005, n.endSeconds())
+                                      << "\n";
+                            if (di > 5) break;
+                        }
+                    }
+
+                    // EVERY SAMPLE IS FINITE.
+                    //
+                    // The check below it, "every hit is audible", was already
+                    // failing when a divergent sweep in the kick voice filled
+                    // half a second with NaN — but it reported the kick as
+                    // SILENT, because juce::jmax(0, NaN) is 0 and getMagnitude
+                    // therefore reads a NaN region as an empty one. The symptom
+                    // pointed at the wrong voice: what actually went missing was
+                    // every later hit that landed inside the kick's NaN, since
+                    // addSample() accumulates and NaN + anything is NaN.
+                    //
+                    // So: assert finiteness directly, and separately. A buffer
+                    // full of NaN is a different failure from a buffer full of
+                    // zeroes and must not be able to disguise itself as one.
+                    {
+                        int nonFinite = 0;
+                        double firstBadSeconds = -1.0;
+
+                        for (int ch = 0; ch < beat.getNumChannels(); ++ch)
+                        {
+                            const auto* d = beat.getReadPointer (ch);
+
+                            for (int i = 0; i < beat.getNumSamples(); ++i)
+                            {
+                                if (! std::isfinite (d[i]))
+                                {
+                                    if (firstBadSeconds < 0.0)
+                                        firstBadSeconds = (double) i / kDeviceRate;
+                                    ++nonFinite;
+                                }
+                            }
+                        }
+
+                        check (nonFinite == 0,
+                               "exercise audio: the drum guide contains no NaN or inf",
+                               nonFinite == 0
+                                 ? juce::String ("all ")
+                                     + juce::String (beat.getNumSamples()) + " samples finite"
+                                 : juce::String (nonFinite) + " bad samples, first at "
+                                     + juce::String (firstBadSeconds, 3) + " s");
+                    }
+
+                    bool everyHitAudible = true;
+                    float quietest = 1.0f;
+                    int quietIndex = -1, i = 0;
+
+                    for (const auto& n : beatChart->getNotes())
+                    {
+                        const auto m = rangeMagnitude (beat, n.startSeconds - 0.005,
+                                                       n.endSeconds());
+
+                        if (m < quietest) { quietest = m; quietIndex = i; }
+                        ++i;
+
+                        if (m < 0.02f)
+                            everyHitAudible = false;
+                    }
+
+                    check (everyHitAudible,
+                           "exercise audio: every kick, snare and hat is audible in the drum guide",
+                           juce::String (quietest, 4) + " (note " + juce::String (quietIndex)
+                             + " \"" + beatChart->getNotes()[(size_t) juce::jmax (0, quietIndex)].syllable
+                             + "\")");
+                }
+                else
+                {
+                    check (false, "exercise audio: the rock-beat chart builds", error);
+                }
+            }
         }
     }
 

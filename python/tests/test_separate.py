@@ -242,3 +242,100 @@ def test_reporter_error_event_carries_the_message(capsys):
 
     err = [e for e in _events(capsys) if e["event"] == "error"]
     assert err and err[0]["message"] == "no separation environment found"
+
+
+# --------------------------------------------------------------------------- #
+# stage 0b - which separator serves which part
+#
+# The choice is not cosmetic. htdemucs_6s is the ONLY checkpoint that yields a
+# guitar or piano stem, and it is measurably worse than the four-source model on
+# bass and drums (registry SDR: bass 10.10 vs 11.64, drums 8.47 vs 9.45). A
+# change that quietly promoted every part run to six sources would degrade every
+# bass chart in the library and nothing would fail.
+# --------------------------------------------------------------------------- #
+
+def test_bass_and_drums_stay_on_the_four_source_model():
+    engine, model, ident = separate.separator_for_parts(["bass", "drums"])
+    assert engine == "demucs"
+    assert model == "htdemucs"
+    assert ident == separate.PARTS_SEPARATOR_ID
+
+
+@pytest.mark.parametrize("parts", [["guitar"], ["piano"], ["piano", "bass"]])
+def test_guitar_or_piano_promotes_to_six_sources(parts):
+    engine, model, ident = separate.separator_for_parts(parts)
+    assert engine == "demucs6"
+    assert model == separate.SIX_STEM_MODEL
+    assert ident == separate.PARTS6_SEPARATOR_ID
+
+
+def test_unknown_part_is_refused_rather_than_guessed():
+    with pytest.raises(separate.SeparationError) as exc:
+        separate.separator_for_parts(["kazoo"])
+    assert "kazoo" in str(exc.value)
+
+
+# --------------------------------------------------------------------------- #
+# per-stem provenance
+#
+# A folder can legitimately hold bass from htdemucs and guitar from htdemucs_6s.
+# Recording one model for the whole folder would have to lie about one of them,
+# and merging wrongly would either re-separate a stem that is already correct or
+# skip one that is not there.
+# --------------------------------------------------------------------------- #
+
+def _song(tmp_path):
+    return SongPaths(tmp_path / "demo").ensure_dirs()
+
+
+def test_provenance_merges_across_two_separators(tmp_path):
+    song = _song(tmp_path)
+
+    separate._write_parts_provenance(
+        song, source_sha1="abc", device="cpu",
+        stems=["bass", "drums"], model=separate.PARTS_SEPARATOR_ID)
+
+    separate._write_parts_provenance(
+        song, source_sha1="abc", device="cuda",
+        stems=["guitar"], model=separate.PARTS6_SEPARATOR_ID)
+
+    stems = separate._parts_provenance_stems(separate._read_parts_provenance(song))
+
+    assert set(stems) == {"bass", "drums", "guitar"}
+    assert stems["bass"]["model"] == separate.PARTS_SEPARATOR_ID
+    assert stems["guitar"]["model"] == separate.PARTS6_SEPARATOR_ID
+
+
+def test_a_new_source_recording_discards_every_earlier_stem(tmp_path):
+    song = _song(tmp_path)
+
+    separate._write_parts_provenance(
+        song, source_sha1="abc", device="cpu",
+        stems=["bass", "drums"], model=separate.PARTS_SEPARATOR_ID)
+
+    # Same folder, different recording: nothing already in it describes this
+    # audio, so none of it may be carried forward.
+    separate._write_parts_provenance(
+        song, source_sha1="def", device="cpu",
+        stems=["guitar"], model=separate.PARTS6_SEPARATOR_ID)
+
+    stems = separate._parts_provenance_stems(separate._read_parts_provenance(song))
+    assert set(stems) == {"guitar"}
+
+
+def test_format_1_provenance_still_reads(tmp_path):
+    """A folder separated before per-stem provenance existed must not
+    re-separate: its flat stem list came from the four-source model."""
+    song = _song(tmp_path)
+
+    separate._parts_provenance_path(song).write_text(json.dumps({
+        "tool": "practicechart",
+        "stage": "separate-parts",
+        "model": separate.PARTS_SEPARATOR_ID,
+        "sourceSha1": "abc",
+        "stems": ["bass", "drums"],
+    }), encoding="utf-8")
+
+    stems = separate._parts_provenance_stems(separate._read_parts_provenance(song))
+    assert set(stems) == {"bass", "drums"}
+    assert stems["bass"]["model"] == separate.PARTS_SEPARATOR_ID

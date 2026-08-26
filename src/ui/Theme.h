@@ -170,8 +170,8 @@ struct ThemeValues
         exactly as every piano roll in every dark-themed DAW does.
         "White" and "black" survive as a LIGHTNESS difference, which is all the
         eye needs to read the shape of an octave. */
-    juce::Colour pianoWhiteKey     { 0xff2a2a33 };
-    juce::Colour pianoBlackKey     { 0xff0c0c10 };
+    juce::Colour pianoWhiteKey     { 0xff383845 };
+    juce::Colour pianoBlackKey     { 0xff191920 };
     juce::Colour pianoKeyBorder    { 0xff3a3a46 };
     juce::Colour pianoLabel        { 0xff8a8a96 };
     /** Black keys as a fraction of the keyboard's width. */
@@ -185,6 +185,36 @@ struct ThemeValues
     juce::Colour transportPlayhead { 0xfff0e442 };
     juce::Colour loopRegion        { 0xff56b4e9 };
     float loopRegionAlpha          = 0.22f;
+
+    //== Chrome — the type and spacing scale ==================================
+    /** THE TOOLBAR IS PART OF THE THEME, NOT PART OF JUCE.
+
+        Every widget above the highway used to be a stock LookAndFeel_V4 control
+        with a few colour IDs poked at it, which is why the window read as two
+        different programs: a considered dark instrument with a grey utility bar
+        bolted to the top of it. PracticeRoomLookAndFeel draws them all from the
+        palette below instead, and these are the numbers it lays them out on.
+
+        A SCALE, NOT A PILE OF MAGIC NUMBERS. Three type sizes and one spacing
+        unit, because the toolbar only ever needs three type sizes and one
+        spacing unit — and because a scale is the thing that can be nudged as a
+        whole when somebody sits down at a 4K panel and finds it all too small.
+
+        The chrome takes NO colours of its own. Fill comes from `panel`, borders
+        from `gridLine`, text from `text`/`textDim`, and the pressed/on state
+        from `targetBarActive` — so a new preset gets a matching toolbar for
+        free, and Neon's buttons are neon without anyone adding four more keys
+        to seven preset builders. */
+    float uiFontPx                = 14.0f;
+    float uiTitleFontPx           = 17.0f;
+    float uiSmallFontPx           = 11.5f;
+
+    /** The spacing unit. Gaps between controls are 1x, group separations 1.5x,
+        and the inset from the window edge 1.25x. */
+    int   uiSpacingPx             = 8;
+
+    float uiCornerRadiusPx        = 5.0f;
+    float uiBorderPx              = 1.0f;
 
     //== Lane geometry ========================================================
     int   headerHeight            = 32;
@@ -319,6 +349,21 @@ struct ThemeValues
     The matrices below are published constants (facts, not copyrightable code).
 */
 juce::Colour lerpOklab (juce::Colour a, juce::Colour b, float t) noexcept;
+
+//==============================================================================
+/** The theme's near-black or near-white — whichever reads on `bg`.
+
+    For CHROME, where the text is drawn at full alpha on a known fill: button
+    labels on the accent, the highlighted menu row. It returns the palette's own
+    ink and paper rather than pure #000/#FFF, so a label on a blue button
+    belongs to the same picture as the rest of the window.
+
+    NOT for the highway. juce::Colour::contrasting(0.95f) is better there and is
+    what NoteHighwayComponent uses: it picks its end the same way (JUCE splits on
+    getPerceivedBrightness too) but overlays at 95% rather than substituting, and
+    the note name is then drawn at noteNameAlpha on top — so a hard pick ends up
+    LIGHTER than contrasting's, measurably. See the comment at paintNoteName. */
+juce::Colour readableOn (juce::Colour bg) noexcept;
 
 //==============================================================================
 /**

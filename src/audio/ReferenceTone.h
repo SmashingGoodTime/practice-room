@@ -87,14 +87,14 @@ public:
 
     //== The voice, shared with ExerciseAudio =================================
     static constexpr int    kNumPartials     = 12;
-    static constexpr double kInharmonicity   = 0.00045;
+    static constexpr double kInharmonicity   = 0.00030;
     static constexpr double kHammerPosition  = 1.0 / 8.0;
-    static constexpr double kPartialRolloff  = 1.9;
-    static constexpr double kT60AtMiddleC    = 6.0;
+    static constexpr double kPartialRolloff  = 2.6;
+    static constexpr double kT60AtMiddleC    = 3.5;
     static constexpr double kT60PerPartial   = 0.55;
-    static constexpr double kT60Min          = 1.8;
-    static constexpr double kT60Max          = 6.5;
-    static constexpr double kAttackSeconds   = 0.004;
+    static constexpr double kT60Min          = 1.1;
+    static constexpr double kT60Max          = 4.0;
+    static constexpr double kAttackSeconds   = 0.009;
     static constexpr double kSilenceFloor    = 1.0e-4;
 
     /** Four voices, round-robin.

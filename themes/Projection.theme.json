@@ -1,0 +1,35 @@
+{
+  "_comment": "Projection - for teaching to a room: 4000 lumens onto a 16' x 14' wall. Plain background, very thick bars and trails, huge type, fewer semitones visible so each note is physically larger. Doubles as the Instrument Labs preset when six people stand around one screen. Drop this on the season drive as theme.json; the app hot-reloads it within 250 ms, no rebuild. The signal stays in geometry (inside the bar / outside the bar), never in hue.",
+
+  "preset": "Midnight",
+
+  "highway": {
+    "backgroundStyle": "plain",
+    "noteNameHeightPx": 26.0,
+    "syllableHeightPx": 24.0,
+    "minSemitonesVisible": 12.0,
+    "zoomPaddingSemitones": 2.0,
+    "ghostContourThicknessPx": 2.5,
+    "scoredBarAlpha": 0.90
+  },
+
+  "lane": {
+    "semitonesVisible": 12.0,
+    "gridLabelHeightPx": 16.0,
+    "noteBarCornerRadiusPx": 6.0,
+    "targetBarBorderPx": 2.5,
+    "upcomingBarAlpha": 0.50,
+    "haloAlpha": 0.18
+  },
+
+  "transport": {
+    "loopRegionAlpha": 0.30
+  },
+
+  "trace": {
+    "trailThicknessPx": 6.0,
+    "trailStartAlpha": 0.90,
+    "dotDiameterPx": 16.0,
+    "dotRingPx": 3.0
+  }
+}

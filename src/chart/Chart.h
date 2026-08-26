@@ -191,6 +191,12 @@ public:
     double getDurationSeconds() const noexcept { return durationSeconds; }
     double getTuningHz()        const noexcept { return tuningHz; }
 
+    /** Pitch class of the song's key, 0-11 (0 = C), for degree-based note
+        naming. Parsed from the optional "key" property; defaults to C when the
+        chart does not say, which is why callers should treat it as a display
+        hint, never as a theory claim about the music. */
+    int getKeyRootPitchClass() const noexcept { return keyRootPitchClass; }
+
     /** Relative path of the backing audio, as written in the chart. May be empty. */
     const juce::String& getBackingAudioRelative() const noexcept { return backingAudio; }
 
@@ -309,6 +315,7 @@ private:
     int lyricNoteCount = 0;
     double durationSeconds = 0.0;
     double tuningHz = 440.0;
+    int    keyRootPitchClass = 0;
 
     std::vector<ChartNote>    notes;      ///< sorted by startSeconds
     std::vector<ChartPhrase>  phrases;    ///< sorted by startSeconds

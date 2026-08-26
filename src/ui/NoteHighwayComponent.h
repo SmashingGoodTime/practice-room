@@ -38,6 +38,7 @@
 #include <functional>
 
 #include "Theme.h"
+#include "NoteNaming.h"
 #include "../chart/Chart.h"
 #include "../chart/PitchMath.h"
 #include "../chart/TimelineMap.h"
@@ -163,6 +164,16 @@ public:
         clutter that says nothing the first one did not. */
     void setGutterLabelsVisible (bool shouldShow);
 
+    /** How bar labels are named, and what degrees are relative to.
+
+        letters use absolute names ("F#4"); nashville reads each note as a
+        scale degree of `keyRootPitchClass`, which makes the label
+        transposition-invariant in the camp's own theory language — the same
+        property solfège already has on the lyric strip. The gutter keeps
+        letter names regardless: its job is to be the map, not to speak for
+        the exercise. */
+    void setNamingMode (NoteNamingMode mode, int keyRootPitchClass) noexcept;
+
     /** Advances the zoom animation. Call once per vblank BEFORE repainting;
         `dt` is the elapsed wall-clock time in seconds. */
     void tickAnimation (double dt) noexcept;
@@ -282,6 +293,9 @@ private:
     bool editMode = false;
     int  selectedNoteId = -1;
     bool gutterLabels = true;
+
+    NoteNamingMode namingMode = NoteNamingMode::letters;
+    int namingKeyPitchClass = 0;
 
     BackgroundLayer background { *this };
 

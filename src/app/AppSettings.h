@@ -76,9 +76,16 @@ public:
     /** takes/ inside the song's own folder, so a take travels with the song it
         belongs to. Falls back to %APPDATA%/PracticeRoom/takes/<songId> when the
         song folder is not writable (a read-only library on a NAS, say).
-        Creates whichever it returns. */
+        Creates whichever it returns.
+
+        When `studentName` is non-empty the takes are filed one level deeper —
+        takes/<student>/ — because a shared machine used by a whole class must
+        be able to answer "what did JORDAN sing" without opening sidecars.
+        An empty name keeps the old layout, which is what existing installs
+        and every test expect. */
     juce::File getTakesDirectory (const juce::File& songDirectory,
-                                  const juce::String& songId) const;
+                                  const juce::String& songId,
+                                  const juce::String& studentName = {}) const;
 
     //== Live monitoring ======================================================
     /** Monitor level in dB. Persisted because it depends on the singer's
@@ -139,6 +146,24 @@ public:
         a bassist opens this app to practise bass, every time. */
     juce::String getInstrument() const;
     void setInstrument (const juce::String& name);
+
+    //==========================================================================
+    /** The student currently at the microphone. Empty until one is chosen —
+        the app opens on the name picker when this is empty, and every
+        profile-carrying value (instrument, root, bpm, tolerances, latency)
+        is then loaded from students/<name>.json rather than from here.
+
+        This key only remembers WHO was last; the numbers live in the
+        student's own file. See StudentProfile.h. */
+    juce::String getStudentName() const;
+    void setStudentName (const juce::String& name);
+
+    /** How notes are NAMED on screen: 0 = letters, 1 = solfège,
+        2 = Nashville numbers. Persisted because it follows the class's
+        teaching vocabulary, not the song. Unknown values fall back to
+        letters. See NoteNaming.h. */
+    int getNoteNamingMode() const;
+    void setNoteNamingMode (int mode);
 
     //==========================================================================
     /** Flushes to disk. juce::PropertiesFile autosaves on a timer as well, but

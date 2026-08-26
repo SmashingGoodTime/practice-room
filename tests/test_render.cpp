@@ -37,6 +37,9 @@
 #include "score/TakeScorer.h"
 #include "ui/ImportOverlayComponent.h"
 #include "ui/NoteHighwayComponent.h"
+#include "exercise/ExerciseDiagram.h"
+#include "exercise/ExerciseLibrary.h"
+#include "ui/ExerciseDiagramComponent.h"
 #include "ui/PianoKeyboardComponent.h"
 #include "ui/Theme.h"
 #include "ui/TransportBarComponent.h"
@@ -1163,6 +1166,125 @@ int main()
         check (settings->getLastChartDirectory().isDirectory(),
                "library: the chooser's start directory always exists",
                settings->getLastChartDirectory().getFullPathName());
+    }
+
+    //==========================================================================
+    // The exercise diagram actually draws something.
+    //
+    // The derivation is asserted in pr_instrument_tests and every one of those
+    // checks passes on a diagram that renders as an empty rectangle — which is
+    // precisely the failure this whole file exists for. A picture whose data is
+    // right and whose paint() is not looks, to the player, exactly like no
+    // picture at all.
+    //==========================================================================
+    {
+        juce::SharedResourcePointer<pr::Theme> diagramTheme;
+
+        struct Case { pr::ExerciseSpec::Kind kind; const char* name; };
+
+        // One per DiagramKind, so all four paint paths are covered.
+        const Case cases[] = {
+            { pr::ExerciseSpec::Kind::spiderWalk,     "fretboard" },
+            { pr::ExerciseSpec::Kind::fiveFingerRun,  "keyboard"  },
+            { pr::ExerciseSpec::Kind::fiveNoteRun,    "contour"   },
+            { pr::ExerciseSpec::Kind::paradiddle,     "sticking"  },
+        };
+
+        for (const auto& c : cases)
+        {
+            const auto def = pr::ExerciseLibrary::getDefinition (c.kind);
+
+            const auto spec = pr::ExerciseLibrary::makeDefaultSpec (
+                c.kind, pr::Instruments::get (def.instrument).defaultRootMidi, 90);
+
+            juce::String buildError;
+            auto exerciseChart = pr::ExerciseLibrary::buildChart (spec, buildError);
+
+            if (exerciseChart == nullptr)
+            {
+                check (false, juce::String ("diagram render: its exercise builds (")
+                                + c.name + ")", buildError);
+                continue;
+            }
+
+            pr::ExerciseDiagramComponent component (*diagramTheme);
+            component.setDiagram (pr::Diagrams::build (*exerciseChart, spec));
+
+            const auto height = component.preferredHeight (520);
+
+            check (height > 0,
+                   juce::String ("diagram render: asks for room (") + c.name + ")",
+                   juce::String (height) + " px");
+
+            component.setBounds (0, 0, 520, juce::jmax (1, height));
+
+            // COMPOSITED ONTO `panel`, the way it actually appears. The diagram
+            // paints no background of its own — it lives inside the how-to
+            // call-out, which has already filled the area — so rendering it into
+            // a transparent image and comparing against the theme background
+            // counts every untouched pixel as painted and reports 100% for a
+            // component that drew nothing at all.
+            juce::Image img (juce::Image::ARGB, component.getWidth(),
+                             juce::jmax (1, component.getHeight()), true);
+            {
+                juce::Graphics g (img);
+                g.fillAll (diagramTheme->get().panel);
+                component.paintEntireComponent (g, false);
+            }
+
+            if (const auto dir = juce::SystemStats::getEnvironmentVariable ("PR_RENDER_DUMP_DIR", {});
+                dir.isNotEmpty())
+            {
+                const juce::File out = juce::File (dir).getChildFile (juce::String ("diagram-")
+                                                                        + c.name + ".png");
+                out.deleteFile();
+                juce::PNGImageFormat png;
+
+                if (auto stream = std::unique_ptr<juce::FileOutputStream> (out.createOutputStream()))
+                    png.writeImageToStream (img, *stream);
+            }
+
+            const auto stats = analyse (img, diagramTheme->get().panel);
+
+            const auto painted = stats.total > 0
+                                   ? (float) stats.nonBackground / (float) stats.total
+                                   : 0.0f;
+
+            // Something drew. NO UPPER BOUND ON DENSITY — the first version had
+            // one and it was wrong: a keyboard diagram is 91% covered because a
+            // keyboard IS a solid row of keys, and a sticking strip is 95%
+            // because it is a solid row of cells. Both are correct, and a
+            // density ceiling only expressed a guess about what a picture looks
+            // like. The "not one flat colour" failure it was reaching for is
+            // caught properly below instead.
+            check (painted > 0.04f,
+                   juce::String ("diagram render: draws a picture (") + c.name + ")",
+                   juce::String (painted * 100.0f, 1) + "% painted");
+
+            // targetBarActive is what every note, dot and lit key is drawn in —
+            // the same blue the highway uses for the note you are on. Rules and
+            // string lines are gridLine, so a diagram with structure and no
+            // content reads as zero here while still looking "painted".
+            check (stats.blueish > 0,
+                   juce::String ("diagram render: has content, not just rules (")
+                     + c.name + ")",
+                   juce::String (stats.blueish) + " accent px");
+
+            // ...and it is not ONLY content: a rectangle flood-filled in the
+            // accent would satisfy every check above it. Structure — string
+            // lines, key borders, labels, the rest rule — has to be there too.
+            // 98%, not the 92% this started at: the sticking strip measures
+            // 91.9% accent because it genuinely IS a row of accent-filled cells
+            // with three pixels between them, and a threshold that close to a
+            // real measurement is a test that fails on the next spacing tweak
+            // rather than on a bug. What it has to catch is a flood fill, and a
+            // flood fill is 100%.
+            check (stats.blueish < (int) ((float) stats.total * 0.98f),
+                   juce::String ("diagram render: is a picture, not a flood fill (")
+                     + c.name + ")",
+                   juce::String ((float) stats.blueish / (float) juce::jmax (1, stats.total)
+                                   * 100.0f, 1) + "% accent");
+        }
     }
 
     std::cout << "------------------------------------" << std::endl;

@@ -78,6 +78,7 @@ target_sources(PracticeRoom PRIVATE
     src/MainComponent.cpp
     src/app/AppSettings.cpp
     src/app/Instrument.cpp
+    src/app/StudentProfile.cpp
     src/dsp/AnalysisChain.cpp
     src/audio/BackingPlayer.cpp
     src/audio/ReferenceTone.cpp
@@ -85,10 +86,14 @@ target_sources(PracticeRoom PRIVATE
     src/chart/Chart.cpp
     src/chart/ChartWriter.cpp
     src/exercise/ExerciseLibrary.cpp
+    src/exercise/ExerciseDiagram.cpp
+    src/exercise/ExerciseSpeech.cpp
     src/exercise/ExerciseAudio.cpp
     src/score/TakeScorer.cpp
     src/import/SongImporter.cpp
     src/ui/Theme.cpp
+    src/ui/PracticeRoomLookAndFeel.cpp
+    src/ui/ExerciseDiagramComponent.cpp
     src/ui/PitchLaneComponent.cpp
     src/ui/NoteHighwayComponent.cpp
     src/ui/PianoKeyboardComponent.cpp
@@ -96,6 +101,7 @@ target_sources(PracticeRoom PRIVATE
     src/ui/ImportOverlayComponent.cpp
     src/ui/LyricStripComponent.cpp
     src/ui/ReviewOverlayComponent.cpp
+    src/ui/StudentPickerOverlayComponent.cpp
     src/ui/ChartEditPanelComponent.cpp)
 
 target_include_directories(PracticeRoom PRIVATE
@@ -239,7 +245,10 @@ if (PR_BUILD_TESTS)
     target_sources(pr_instrument_tests PRIVATE
         tests/test_instruments.cpp
         src/app/Instrument.cpp
+        src/app/StudentProfile.cpp
         src/chart/Chart.cpp
+        src/exercise/ExerciseDiagram.cpp
+        src/exercise/ExerciseSpeech.cpp
         src/exercise/ExerciseLibrary.cpp)
 
     target_include_directories(pr_instrument_tests PRIVATE src)
@@ -306,6 +315,10 @@ if (PR_BUILD_TESTS)
         src/import/SongImporter.cpp
         src/score/TakeScorer.cpp        # the highway reads NoteScores to recolour notes
         src/ui/Theme.cpp
+        src/ui/PracticeRoomLookAndFeel.cpp
+        src/exercise/ExerciseDiagram.cpp
+        src/exercise/ExerciseLibrary.cpp
+        src/ui/ExerciseDiagramComponent.cpp
         src/ui/ImportOverlayComponent.cpp
         src/ui/NoteHighwayComponent.cpp
         src/ui/PianoKeyboardComponent.cpp

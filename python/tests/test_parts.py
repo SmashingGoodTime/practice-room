@@ -158,3 +158,113 @@ def test_drum_notes_live_on_one_lane_with_hit_marks(tmp_path):
     # backing.wav with the song folder.
     assert chart.song.referenceAudio == "stems/drums.wav"
     assert chart.song.backingAudio == "backing.wav"
+
+
+# --------------------------------------------------------------------------- #
+# guitar / piano: the monophonic reduction, and that it declares itself
+# --------------------------------------------------------------------------- #
+
+def _write_melody(path, midi_notes, *, rate=16000, note_seconds=0.5, tuning_hz=440.0):
+    """A clean monophonic tone sequence — one pitch at a time, by construction."""
+    import soundfile as sf
+
+    chunks = []
+    for midi in midi_notes:
+        hz = tuning_hz * (2.0 ** ((midi - 69) / 12.0))
+        n = int(note_seconds * rate)
+        t = np.arange(n) / rate
+        # A couple of harmonics so pyin has a real spectrum to work with, and an
+        # envelope so the note has an attack and a decay like a plucked string.
+        wave = (np.sin(2 * np.pi * hz * t)
+                + 0.5 * np.sin(4 * np.pi * hz * t)
+                + 0.25 * np.sin(6 * np.pi * hz * t))
+        env = np.minimum(1.0, np.arange(n) / (0.01 * rate)) * np.exp(-t * 1.2)
+        chunks.append((wave * env * 0.3).astype(np.float32))
+
+    audio = np.concatenate(chunks)
+    sf.write(str(path), audio, rate)
+    return audio
+
+
+@pytest.mark.parametrize("part,midi_notes", [
+    # Guitar: an A minor pentatonic fragment in the box, all above the open low E.
+    ("guitar", [57, 60, 62, 64, 67, 64, 62, 60]),
+    # Piano: a right-hand five-finger run around middle C.
+    ("piano",  [60, 62, 64, 65, 67, 65, 64, 62]),
+])
+def test_pitched_part_charts_the_line_and_declares_the_reduction(
+        tmp_path, part, midi_notes):
+    import soundfile as sf
+
+    from practicechart.paths import SongPaths
+    from practicechart.parts import build_pitched_part
+
+    song = SongPaths(tmp_path)
+    song.ensure_dirs()
+
+    audio = _write_melody(song.stems_dir / f"{part}.wav", midi_notes)
+    sf.write(str(song.backing_wav),
+             np.stack([audio * 0.5, audio * 0.5], axis=1), 16000)
+
+    result = build_pitched_part(song, part, lambda _msg: None, force=True)
+    chart = Chart.read_json(result.chart_path)
+
+    assert result.part == part
+    assert result.chart_path.name == f"chart-{part}.json"
+
+    # The pitches that come back are the pitches that went in. Not note-for-note
+    # — a segmenter merges and drops — but every note charted must be one of the
+    # notes played, or the tracker is finding partials rather than the line.
+    charted = {n.midi for n in chart.notes}
+    assert charted, "no notes were charted at all"
+    assert charted <= set(midi_notes), (
+        f"charted pitches {sorted(charted)} are not all in {sorted(set(midi_notes))}")
+
+    # Most of the line, not a fragment of it.
+    assert len(charted) >= len(set(midi_notes)) - 2
+
+    # THE WARNING IS THE POINT. A guitar or piano chart that did not say it was a
+    # single line would be read as a chord chart, and it is not one.
+    assert any(w.code == "MONOPHONIC_REDUCTION" for w in chart.warnings), \
+        f"{part} chart must declare that it is a single line"
+
+    # The part's own stem is the guide audio, same guarantee the bass gives.
+    assert chart.song.referenceAudio == f"stems/{part}.wav"
+
+    # And the schema's monophony really is intact: no two notes overlap.
+    ordered = sorted(chart.notes, key=lambda n: n.startSeconds)
+    for prev, cur in zip(ordered, ordered[1:]):
+        assert prev.startSeconds + prev.durationSeconds <= cur.startSeconds + 1e-6
+
+
+def test_bass_chart_carries_no_reduction_warning(tmp_path):
+    """A bass IS monophonic, so its chart has nothing to apologise for. If this
+    starts failing, the warning has been attached to every part rather than to
+    the two that need it."""
+    import soundfile as sf
+
+    from practicechart.paths import SongPaths
+    from practicechart.parts import build_pitched_part
+
+    song = SongPaths(tmp_path)
+    song.ensure_dirs()
+
+    audio = _write_melody(song.stems_dir / "bass.wav", [40, 43, 45, 47, 45, 43])
+    sf.write(str(song.backing_wav),
+             np.stack([audio * 0.5, audio * 0.5], axis=1), 16000)
+
+    chart = Chart.read_json(
+        build_pitched_part(song, "bass", lambda _msg: None, force=True).chart_path)
+
+    assert not any(w.code == "MONOPHONIC_REDUCTION" for w in chart.warnings)
+
+
+def test_an_unpitched_part_is_refused_by_the_pitched_builder(tmp_path):
+    from practicechart.paths import SongPaths
+    from practicechart.parts import build_pitched_part
+
+    song = SongPaths(tmp_path)
+    song.ensure_dirs()
+
+    with pytest.raises(ValueError):
+        build_pitched_part(song, "drums", lambda _msg: None)

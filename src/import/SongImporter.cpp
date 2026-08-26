@@ -202,7 +202,14 @@ bool SongImporter::start (const juce::File& audioFile, const juce::String& partT
 
     // Anything other than a known part name falls back to the vocal chart —
     // an unknown value must never silently change what gets imported.
-    part = (partToChart == "bass" || partToChart == "drums") ? partToChart : "voice";
+    //
+    // Kept as an explicit list rather than "anything non-empty": the value
+    // becomes a --part argument to the pipeline, whose click.Choice would
+    // reject an unknown one with a stack trace the user has to read, and the
+    // vocal chart is a far better answer to a typo than a crash.
+    part = (partToChart == "bass" || partToChart == "guitar"
+              || partToChart == "piano" || partToChart == "drums")
+             ? partToChart : "voice";
 
     // In the temp directory rather than the song folder: the song folder does
     // not exist yet at this point, and a stray cancel file left in it by a

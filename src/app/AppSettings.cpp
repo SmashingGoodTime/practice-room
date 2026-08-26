@@ -23,6 +23,8 @@ namespace
     constexpr const char* kExerciseBpm       = "exerciseBpm";
     constexpr const char* kExerciseLengthSec = "exerciseLengthSeconds";
     constexpr const char* kInstrument        = "instrument";
+    constexpr const char* kStudentName       = "studentName";
+    constexpr const char* kNoteNamingMode    = "noteNamingMode";
 
     /** How far up from the executable to look for the repo. A Release build
         lands in build/PracticeRoom_artefacts/Release/Standalone/, which is four
@@ -249,14 +251,25 @@ void AppSettings::setLastAudioDirectory (const juce::File& dir)
 
 //==============================================================================
 juce::File AppSettings::getTakesDirectory (const juce::File& songDirectory,
-                                           const juce::String& songId) const
+                                           const juce::String& songId,
+                                           const juce::String& studentName) const
 {
     // Prefer the song's own folder: a take is only meaningful next to the chart
     // it was sung against, and keeping them together means copying a song
     // folder copies its history too.
     if (songDirectory.isDirectory() && songDirectory.hasWriteAccess())
     {
+        // Keyed by student when there is one: on a shared machine the flat
+        // takes/ directory answers "what did this class sing" and nothing else,
+        // which is the wrong granularity for a teacher handing back feedback.
+        const auto sub = studentName.trim().isNotEmpty()
+                           ? juce::File::createLegalFileName (studentName.trim())
+                           : juce::String();
+
         auto takes = songDirectory.getChildFile ("takes");
+
+        if (sub.isNotEmpty())
+            takes = takes.getChildFile (sub);
 
         if (takes.createDirectory().wasOk())
             return takes;
@@ -402,6 +415,33 @@ void AppSettings::setInstrument (const juce::String& name)
         return;
 
     props->setValue (kInstrument, name);
+}
+
+//==============================================================================
+juce::String AppSettings::getStudentName() const
+{
+    return props != nullptr ? props->getValue (kStudentName).trim() : juce::String();
+}
+
+void AppSettings::setStudentName (const juce::String& name)
+{
+    if (props != nullptr)
+        props->setValue (kStudentName, name.trim());
+}
+
+int AppSettings::getNoteNamingMode() const
+{
+    // Anything the UI did not write is treated as letters rather than trusted:
+    // a hand-edited settings file must not invent a fourth vocabulary.
+    const auto mode = props != nullptr ? props->getIntValue (kNoteNamingMode, 0) : 0;
+
+    return juce::jlimit (0, 2, mode);
+}
+
+void AppSettings::setNoteNamingMode (int mode)
+{
+    if (props != nullptr)
+        props->setValue (kNoteNamingMode, juce::jlimit (0, 2, mode));
 }
 
 } // namespace pr

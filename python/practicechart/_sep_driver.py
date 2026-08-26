@@ -64,10 +64,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--output-dir", required=True)
     ap.add_argument("--model", required=True)
     ap.add_argument("--model-dir", required=True)
-    ap.add_argument("--engine", default="roformer", choices=["roformer", "demucs"],
+    ap.add_argument("--engine", default="roformer",
+                    choices=["roformer", "demucs", "demucs6"],
                     help="roformer: audio-separator BS-Roformer, two stems "
                          "(vocals/instrumental). demucs: torchaudio HDemucs, four "
-                         "stems (Vocals/Drums/Bass/Other) for the per-part charts.")
+                         "stems (Vocals/Drums/Bass/Other) for the per-part charts. "
+                         "demucs6: audio-separator htdemucs_6s, SIX stems - the "
+                         "same four plus Guitar and Piano.")
     args = ap.parse_args(argv)
 
     out_dir = Path(args.output_dir)
@@ -77,17 +80,31 @@ def main(argv: list[str] | None = None) -> int:
     if args.engine == "demucs":
         return _run_demucs(args, out_dir)
 
-    return _run_roformer(args, out_dir)
+    # roformer and demucs6 are the SAME code path: both are audio-separator
+    # checkpoints and the driver only ever hands it a filename. The engine name
+    # survives as a separate choice because the caller picks the model, and a
+    # caller that had to know "roformer means whatever --model says" would be
+    # one typo away from charting a guitar part off a vocal separator.
+    return _run_audio_separator(args, out_dir)
 
 
 def _run_demucs(args, out_dir: Path) -> int:
     """Four-stem separation via torchaudio's bundled HDemucs.
 
-    audio-separator 0.44.x ships only two-stem vocal/instrumental models - there
-    is no bass or drum stem in its registry, and a part chart charted off a
-    low-passed full mix would chase the kick drum all night. HDemucs is a real
-    four-way separation (MUSDB-trained), bundled inside the torchaudio this venv
-    already has, so it needs no new package and no new venv.
+    Kept as the BASS AND DRUMS path even though audio-separator's registry does
+    carry Demucs models (see --engine demucs6): on those two stems htdemucs_6s
+    scores measurably worse than the four-source model, because splitting
+    "other" into guitar and piano costs it everywhere else. MUSDB SDR, from the
+    registry's own numbers:
+
+        stem     htdemucs    htdemucs_6s
+        bass      11.64         10.10
+        drums      9.45          8.47
+        vocals     9.87          9.57
+
+    So: four stems for the parts that four stems does better, six only when
+    guitar or piano is actually being asked for. This path also needs no new
+    package - HDemucs is bundled inside the torchaudio this venv already has.
 
     Weights download on first use (~160 MB) into TORCHAUDIO model dir; after
     that it is a cache hit.
@@ -202,7 +219,13 @@ def _run_demucs(args, out_dir: Path) -> int:
     return 0
 
 
-def _run_roformer(args, out_dir: Path) -> int:
+def _run_audio_separator(args, out_dir: Path) -> int:
+    """Any audio-separator checkpoint, named by --model.
+
+    Model-agnostic on purpose: BS-Roformer (two stems) and htdemucs_6s (six)
+    differ only in what comes out, and audio-separator labels every stem in the
+    file name, so the caller matches by label rather than by position.
+    """
     try:
         from audio_separator.separator import Separator
     except Exception as exc:                           # noqa: BLE001

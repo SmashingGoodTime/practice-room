@@ -14,7 +14,9 @@
 
       voice, piano -> struck string (additive): twelve slightly inharmonic
                       partials, each decaying faster than the one below it,
-                      over a four-millisecond attack. A piano is what singers
+                      voiced as a soft upright — dark partial rolloff, a slow
+                      felt-hammer attack, and a ring time that settles instead
+                      of hanging. A piano is what singers
                       have pitched against for two centuries and their ear
                       already knows how to hear one; a steady electronic tone
                       has no attack to place the note against and no decay, so
@@ -27,9 +29,12 @@
                       a hammer dulcimer has to translate twice; hearing the
                       reference arrive the way their own notes arrive costs
                       nothing to model and removes the translation.
-
-    Drums get no guide tone at all: an unpitched instrument has nothing to be
-    guided TO, and ringing the display lanes' MIDIs would actively lie.
+      drums        -> three synthesised kit voices (kick, snare, hat), one per
+                      chart note, chosen by that note's syllable. A drum
+                      exercise's guide is the BEAT rather than a pitch: there is
+                      no note to be guided TO, but a metronome alone ignores
+                      everything the highway is showing. It stays on the
+                      reference deck, so silencing it leaves the bare click.
 
     WHERE THE STARTING REFERENCE PITCH LIVES, AND WHY IT IS NOT ON THE GUIDE DECK
     ----------------------------------------------------------------------------
@@ -136,6 +141,13 @@ private:
                               double sustainSeconds, double frequency,
                               float amplitude, double sampleRate,
                               int brightness, double t60Seconds);
+
+    /** Adds one synthesised kit hit. The chart note's syllable picks the
+        voice: "K" kick, "H" hat, anything else snare (the rudiments' "R"/"L"
+        strokes are snare strokes by definition). */
+    static void addDrumHit (juce::AudioBuffer<float>&, double startSeconds,
+                            const juce::String& syllable,
+                            float amplitude, double sampleRate);
 
     /** Dispatches to the right voice for the instrument. */
     static void addVoiceNote (juce::AudioBuffer<float>&, InstrumentId,

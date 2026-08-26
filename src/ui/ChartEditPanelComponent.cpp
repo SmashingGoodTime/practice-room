@@ -1,4 +1,5 @@
 #include "ChartEditPanelComponent.h"
+#include "NoteNaming.h"
 
 namespace pr
 {
@@ -11,13 +12,9 @@ namespace
     constexpr double kNudgeSeconds = 0.010;
     constexpr double kLengthNudgeSeconds = 0.025;
 
-    const char* const kNoteNames[12] =
-        { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-
-    juce::String midiName (int midi)
-    {
-        return juce::String (kNoteNames[((midi % 12) + 12) % 12]) + juce::String (midi / 12 - 1);
-    }
+    /** The app-wide naming convention (NoteNaming.h): middle C is C3. A private
+        table here once drifted an octave sharp of every blob and keyboard label
+        beside it — the exact thing NoteNaming.h exists to prevent. */
 
     /** typeBox item ids. 1-based because 0 means "nothing selected" in
         juce::ComboBox. */
@@ -237,7 +234,7 @@ void ChartEditPanelComponent::refresh()
                              + "    " + juce::String (note->durationSeconds * 1000.0, 0) + " ms",
                            juce::dontSendNotification);
 
-    pitchLabel.setText (midiName (note->midi) + "  (" + juce::String (note->midi) + ")",
+    pitchLabel.setText (midiNoteName (note->midi) + "  (" + juce::String (note->midi) + ")",
                         juce::dontSendNotification);
 
     syllableEditor.setText (note->syllable, false);

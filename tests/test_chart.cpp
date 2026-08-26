@@ -432,6 +432,50 @@ int main()
     }
 
     //==========================================================================
+    // The optional song "key" — what Nashville naming is relative to on a
+    // loaded chart. A chart that does not say must keep the C default and must
+    // still load; a key written as a note name or as a number must both work.
+    //==========================================================================
+    {
+        juce::String error;
+        juce::var parsed;
+
+        juce::JSON::parse ("{\"schemaVersion\":\"1.0\",\"song\":{\"id\":\"k\","
+                           "\"title\":\"K\",\"key\":\"G\"},"
+                           "\"notes\":[{\"midi\":67,\"startSeconds\":0,"
+                           "\"durationSeconds\":1}]}", parsed);
+
+        auto keyed = pr::Chart::parse (parsed, error);
+        check (keyed != nullptr, "chart with a key parses", error);
+
+        if (keyed != nullptr)
+            check (keyed->getKeyRootPitchClass() == 7,
+                   "chart: \"G\" parses as pitch class 7");
+
+        juce::JSON::parse ("{\"schemaVersion\":\"1.0\",\"song\":{\"id\":\"k\","
+                           "\"title\":\"K\",\"key\":3},"
+                           "\"notes\":[{\"midi\":63,\"startSeconds\":0,"
+                           "\"durationSeconds\":1}]}", parsed);
+
+        keyed = pr::Chart::parse (parsed, error);
+
+        if (keyed != nullptr)
+            check (keyed->getKeyRootPitchClass() == 3,
+                   "chart: numeric key reads as a pitch class");
+
+        juce::JSON::parse ("{\"schemaVersion\":\"1.0\",\"song\":{\"id\":\"k\","
+                           "\"title\":\"K\"},"
+                           "\"notes\":[{\"midi\":60,\"startSeconds\":0,"
+                           "\"durationSeconds\":1}]}", parsed);
+
+        keyed = pr::Chart::parse (parsed, error);
+
+        if (keyed != nullptr)
+            check (keyed->getKeyRootPitchClass() == 0,
+                   "chart: no key defaults to C without failing");
+    }
+
+    //==========================================================================
     // EDITING, and the one rule that makes it safe to offer at all: saving must
     // never lose a field this build does not read.
     //

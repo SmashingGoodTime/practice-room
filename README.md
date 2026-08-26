@@ -704,9 +704,13 @@ src/                  C++ app source (namespace pr)
   dsp/AnalysisChain.cpp resample, condition, MPM pitch detection
   exercise/ExerciseLibrary.cpp  scales and interval drills, generated as charts
   exercise/ExerciseAudio.cpp    their metronome click and pitch guide tone
+  exercise/ExerciseDiagram.cpp  the exercise as a picture, derived from its own chart
+  exercise/ExerciseSpeech.cpp   the instructions read aloud, by the OS's own voice
   score/TakeScorer.cpp  per-note scoring off a trailing median, and the take summary
   import/SongImporter.cpp  spawns the offline pipeline, parses its progress
-  ui/Theme.cpp          Okabe-Ito colours, fonts, metrics, and the five presets
+  ui/Theme.cpp          Okabe-Ito colours, fonts, metrics, and the seven presets
+  ui/PracticeRoomLookAndFeel.cpp  the toolbar, menus and call-outs, drawn from the theme
+  ui/ExerciseDiagramComponent.cpp fretboard / keyboard / contour / sticking
   ui/PitchLaneComponent.cpp   the pitch lane / live trace
   ui/NoteHighwayComponent.cpp the scrolling highway, note names, staff background
   ui/PianoKeyboardComponent.cpp  the reference keyboard down the left edge
@@ -716,6 +720,8 @@ src/                  C++ app source (namespace pr)
   ui/ChartEditPanelComponent.cpp fix a word, a pitch or a timing by hand
 tests/test_pitch.cpp  pitch detector tests (pr_tests console app)
 tests/test_score.cpp  scoring + exercise generation (pr_score_tests)
+tests/test_instruments.cpp  instrument profiles, exercise diagrams, spoken form
+tests/test_render.cpp       offscreen rendering: highway, themes, diagrams
 JUCE/                 JUCE 9.0.0 clone — gitignored, not a submodule
 .venv/                Python 3.11 venv for the offline pipeline — gitignored
 .venv-separate/       Python 3.11 venv holding torch + audio-separator — gitignored, ~8 GB

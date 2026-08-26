@@ -32,19 +32,26 @@
 
 #include "AudioEngine.h"
 #include "app/AppSettings.h"
+#include "app/Instrument.h"
+#include "app/StudentProfile.h"
 #include "chart/Chart.h"
 #include "dsp/OneEuroFilter.h"
+#include "exercise/ExerciseDiagram.h"
 #include "exercise/ExerciseLibrary.h"
+#include "exercise/ExerciseSpeech.h"
 #include "import/SongImporter.h"
 #include "score/TakeScorer.h"
 #include "ui/ChartEditPanelComponent.h"
+#include "ui/ExerciseDiagramComponent.h"
 #include "ui/ImportOverlayComponent.h"
 #include "ui/LyricStripComponent.h"
 #include "ui/NoteHighwayComponent.h"
 #include "ui/NoteNaming.h"
 #include "ui/PianoKeyboardComponent.h"
 #include "ui/PitchLaneComponent.h"
+#include "ui/PracticeRoomLookAndFeel.h"
 #include "ui/ReviewOverlayComponent.h"
+#include "ui/StudentPickerOverlayComponent.h"
 #include "ui/Theme.h"
 #include "ui/TransportBarComponent.h"
 
@@ -66,6 +73,10 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void applyTheme();
     void updateFooter();
+
+    /** Rebuilds the header's right-hand status from the instrument and student
+        currently in force. Cheap; called at every point either can change. */
+    void updateHeaderStatus();
     void syncParametersToLane();
 
     //== M3: chart mode ========================================================
@@ -115,6 +126,11 @@ private:
     void showExerciseMenu();
     void loadExercise (const ExerciseSpec&);
 
+    /** Rebuilds the loaded exercise from the current settings — root, tempo,
+        length and naming vocabulary. No-op unless an exercise is loaded and it
+        belongs to the selected instrument. */
+    void regenerateCurrentExercise();
+
     /** Makes `name` the active instrument: persists it, switches the analysis
         between pitch and onset modes and retargets the detector's search
         range. Unknown names are ignored rather than coerced. Called once from
@@ -124,16 +140,81 @@ private:
     /** Profile of the currently-selected instrument. */
     const InstrumentProfile& currentProfile() const noexcept { return *profile; }
 
+    //== Students ==============================================================
+    /** Shows the name picker over the playing area. `atLaunch` only changes
+        the subtitle: a first-run picker must not imply something was skipped. */
+    void showStudentPicker (bool atLaunch);
+
+    /** Makes `name` the active student: loads (or creates) the profile and
+        applies every value it carries. */
+    void chooseStudent (const juce::String& name);
+
+    /** Pushes the loaded profile into the settings, sliders and engine. */
+    void applyStudentProfile();
+
+    /** Snapshots the profile-carrying values back into students/<name>.json.
+        Cheap enough to call at every change point rather than trying to track
+        which of them moved. */
+    void persistStudent();
+
+    /** The starting-note bounds for THIS PERSON: the instrument menu
+        intersected with their measured range when there is one. Until a range
+        is measured this is exactly the instrument's own menu — an unmeasured
+        range must never constrain anything. */
+    void effectiveRootBounds (int& lowest, int& highest) const;
+
+    /** The root an exercise should be generated on: the remembered root,
+        clamped to effectiveRootBounds(), then nudged until the whole exercise
+        fits inside the student's measured range. This is what makes "sing your
+        lowest and highest once" transpose every later warm-up automatically. */
+    int rootForGeneration (ExerciseSpec::Kind kind) const;
+
+    /** Reads settings->getNoteNamingMode() plus the current chart's key into
+        the highway. Called whenever either input changes. */
+    void applyNamingMode();
+
+    //== Range finder ==========================================================
+    /** Guided capture of the student's comfortable range: sing the lowest
+        comfortable note, hold; then the highest. Runs off the same estimates
+        the free-play lane already drains, so there is no second analysis path
+        to disagree with it. */
+    enum class RangeStage { off, waitingLow, capturingLow, waitingHigh, capturingHigh };
+
+    void beginRangeFinder();
+    void cancelRangeFinder();
+    void layoutRangePanel();
+
+    /** Per-estimate step of the capture state machine, driven from the vblank.
+        Unvoiced or low-clarity estimates are simply ignored. */
+    void updateRangeFinder (float smoothedMidi, float clarity, double streamTime);
+
+    /** The median of the samples gathered so far, rounded to a semitone. */
+    int capturedMedianMidi() const;
+
     /** Whether this exercise belongs to the selected instrument — i.e. whether
         a settings change from the menu can legitimately regenerate it. */
     bool belongsToCurrentInstrument (ExerciseSpec::Kind kind) const;
 
-    /** "How to play" call-out for the loaded exercise: fingering, sticking or
-        breathing instructions in plain words. Shown automatically the FIRST
-        time a given exercise is loaded (not on tempo/length regenerations),
-        and again from the overflow menu on demand. */
+    /** "How to play" call-out for the loaded exercise.
+
+        THREE WAYS OF SAYING THE SAME THING, because an instruction only helps
+        if it arrives in a form you can use at the moment you get it:
+
+          - a DIAGRAM of the shape, derived from the exercise's own chart
+            (ExerciseDiagram) — the fretboard box, the keys, the sticking;
+          - the WORDS, which carry what a picture cannot: why, and what to
+            listen for;
+          - and, where the machine has a voice, the words READ ALOUD, for the
+            two hands already holding an instrument.
+
+        Shown automatically the FIRST time a given exercise is loaded (not on
+        tempo/length regenerations), and again from the overflow menu. */
     void showExerciseHowTo();
     void layoutHowToPanel();
+
+    /** Speaks the loaded exercise's instruction, or stops if it is already
+        speaking. No-op where there is no speech service. */
+    void toggleSpokenHowTo();
 
     //== Controls that are not on the toolbar ==================================
     /** The tools that are not part of singing: add a song, edit the chart, open
@@ -230,6 +311,13 @@ private:
     juce::SharedResourcePointer<Theme> theme;
     juce::SharedResourcePointer<AppSettings> settings;
 
+    /** DECLARED BEFORE EVERY CHILD COMPONENT, so it is destroyed after them.
+        A LookAndFeel that dies while a component still points at it is a
+        use-after-free in Component's destructor, and the editor's own
+        setLookAndFeel(nullptr) only covers the children it owns directly — a
+        CallOutBox in flight is not one of them. */
+    PracticeRoomLookAndFeel lookAndFeel { *theme };
+
     /** Never null: points into the static profile table, and only ever moves
         through applyInstrument(). */
     const InstrumentProfile* profile = &Instruments::getDefault();
@@ -242,6 +330,13 @@ private:
     ImportOverlayComponent importOverlay { *theme };
     ReviewOverlayComponent reviewOverlay { *theme };
     ChartEditPanelComponent editPanel { *theme };
+    StudentPickerOverlayComponent studentPicker { *theme };
+
+    /** The student whose profile is active. `haveStudent` gates every read and
+        write of it: with no student, behaviour is exactly what it was before
+        profiles existed. */
+    StudentProfile student;
+    bool haveStudent = false;
 
     /** Its callbacks touch members declared after it, so the editor's
         destructor clears them and cancels explicitly rather than relying on
@@ -307,6 +402,17 @@ private:
     juce::File loadedTakeFile;
 
     juce::Label  titleLabel;
+
+    /** Right end of the header: which instrument, and whose session.
+
+        THE HEADER USED TO REPEAT THE WINDOW TITLE. In free play it said
+        "Practice Room" — which the OS title bar two centimetres above it was
+        already saying — while the two pieces of state that actually change what
+        every control does, the selected instrument and the selected student,
+        appeared nowhere in the window at all. You could not tell whether the
+        detector was listening for a bass or a piccolo without opening the
+        Exercises menu to look. */
+    juce::Label  headerStatus;
     juce::Label  noteCaption;
     juce::ComboBox noteSelector;
     juce::ToggleButton freeSingToggle { "Free Play" };
@@ -347,11 +453,46 @@ private:
     CalloutPanel levelsPanel  { [this] { layoutLevelsPanel(); } };
     CalloutPanel latencyPanel { [this] { layoutLatencyPanel(); } };
     CalloutPanel howToPanel   { [this] { layoutHowToPanel(); } };
+    CalloutPanel rangePanel   { [this] { layoutRangePanel(); } };
+
+    /** The range finder's current instruction, e.g. "Sing your LOWEST
+        comfortable note and hold it..." */
+    juce::Label rangePrompt;
+
+    /** Voiced pitch samples gathered for the stage in progress. Small (a few
+        hundred floats over ~2.5 s), so sorting for the median is free. */
+    std::vector<float> rangeSamples;
+    double rangeCaptureStart = 0.0;
+
+    /** Clarity floor in force while the finder is up. A lowest note is the
+        breathiest, creakiest singing anyone does all day, and at the normal
+        gate it often never reads as pitch — which stalls the finder on its
+        first prompt forever. The gate is widened while capturing and restored
+        on exit; the 2.5-second median does the cleaning instead. */
+    float rangeClarityFloor = 0.85f;
+
+    /** Half-second step last shown in the capture countdown, so the prompt
+        string is rebuilt at 2 Hz rather than at the 125 Hz estimate rate.
+        -1 == nothing shown for the stage in progress. */
+    int lastRangePromptStep = -1;
 
     /** The how-to text. A read-only multiline editor styled as a label —
         juce::Label is single-line by contract, and instructions do not fit in
         one line. Configured (colours, borders) in the constructor. */
     juce::TextEditor howToText;
+
+    /** The exercise's shape, drawn. Sits ABOVE the words in the call-out: the
+        picture is what you check while playing, the words are what you read
+        once. */
+    ExerciseDiagramComponent howToDiagram { *theme };
+
+    juce::Label      howToTitle;
+    juce::TextButton howToSpeakButton { "Read aloud" };
+
+    /** Owns the speech process. A member rather than a static so it dies with
+        the window — a synthesiser still talking after the app closed would be
+        the app's fault and nobody else's. */
+    ExerciseSpeech speech;
 
     /** Kind of the exercise whose how-to was last shown, as its raw value, so
         picking tempo/length on the SAME exercise does not re-pop the panel at
@@ -384,6 +525,13 @@ private:
     std::unique_ptr<juce::CallOutBox> levelsCallout;
     std::unique_ptr<juce::CallOutBox> latencyCallout;
     std::unique_ptr<juce::CallOutBox> howToCallout;
+    std::unique_ptr<juce::CallOutBox> rangeCallout;
+
+    /** Which end of the voice is being captured. Off unless the range finder
+        was started from the overflow menu and its call-out is still up — the
+        call-out doubling as the cancel button means there is exactly one exit
+        path to keep honest. */
+    RangeStage rangeStage = RangeStage::off;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> noteAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>   freeSingAttachment;

@@ -89,6 +89,17 @@ public:
     void setFreeSing (bool shouldFreeSing) noexcept;
     void setTolerances (float tFullCents, float tZeroCents) noexcept;
 
+    /** Show or hide the note names down the right-hand gutter.
+
+        THE SAME SWITCH THE HIGHWAY ALREADY HAD, for the same reason. Free play
+        is the one mode that shows the piano keyboard, and the keyboard names
+        every white key down the LEFT edge — so the gutter was a second column
+        of the same note names two inches away, which is a thing to read rather
+        than a thing to glance at. NoteHighwayComponent has carried
+        setGutterLabelsVisible() since the keyboard landed; the lane drew its
+        labels unconditionally and was simply never given the same call. */
+    void setGutterLabelsVisible (bool shouldShow) noexcept;
+
     /** Re-read everything from the Theme and rebuild the cached colour ramp. */
     void applyTheme();
 
@@ -181,6 +192,7 @@ private:
 
     // --- state ----------------------------------------------------------
     int   targetMidi       = 60;
+    bool  gutterLabels     = true;
     bool  freeSing         = true;
     float tFullCents       = 25.0f;
     float tZeroCents       = 100.0f;

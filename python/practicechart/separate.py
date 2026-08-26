@@ -53,6 +53,9 @@ __all__ = [
     "find_separator_python",
     "separator_available",
     "separate_parts",
+    "separator_for_parts",
+    "SIX_STEM_MODEL",
+    "PARTS6_SEPARATOR_ID",
     "separate_song",
 ]
 
@@ -608,12 +611,38 @@ PARTS_SEPARATOR_ID = "htdemucs (torchaudio)"
 
 _PARTS_PROVENANCE_NAME = ".separated-parts.json"
 
-# The two stems the part charts are built from. HDemucs also yields Vocals and
-# Other; they are left in the work directory on purpose. The vocal part chart
-# belongs to the BS-Roformer stage, whose vocal isolation measures ~12.9 dB SDR
-# against HDemucs' ~8-9, and "Other" is a grab bag no instrument chart should
-# be built from.
+# The stems the part charts are built from. Both separators also yield Vocals,
+# and "Other"; they are left in the work directory on purpose. The vocal part
+# chart belongs to the BS-Roformer stage, whose vocal isolation measures
+# ~12.9 dB SDR against HDemucs' ~8-9, and "Other" is a grab bag no instrument
+# chart should be built from.
 _PART_STEMS = ("bass", "drums")
+
+# WHICH SEPARATOR PRODUCES WHICH STEM.
+#
+# Two models, chosen per stem rather than one model for everything, because the
+# six-source checkpoint is not simply "the four-source one plus two". Splitting
+# `other` into guitar and piano costs it accuracy on the stems it shares, by the
+# registry's own MUSDB numbers:
+#
+#     stem     htdemucs    htdemucs_6s
+#     bass      11.64         10.10
+#     drums      9.45          8.47
+#     vocals     9.87          9.57
+#
+# So bass and drums keep the four-source model that does them better, and
+# htdemucs_6s runs only when guitar or piano is actually asked for. A song can
+# therefore end up with stems from BOTH, which is why provenance is recorded per
+# stem (see _write_parts_provenance) rather than once per folder.
+_SIX_STEM_PARTS = ("guitar", "piano")
+
+_ALL_PART_STEMS = _PART_STEMS + _SIX_STEM_PARTS
+
+# audio-separator's registry name for the six-source Demucs v4 checkpoint. Its
+# entry declares stems ["vocals", "drums", "bass", "guitar", "piano", "other"].
+SIX_STEM_MODEL = "htdemucs_6s.yaml"
+
+PARTS6_SEPARATOR_ID = "htdemucs_6s (audio-separator)"
 
 
 def _parts_provenance_path(song: SongPaths) -> Path:
@@ -630,24 +659,92 @@ def _read_parts_provenance(song: SongPaths) -> Optional[dict]:
         return None
 
 
-def _write_parts_provenance(song: SongPaths, *, source_sha1: str, device: str) -> None:
+# Bumped when the SHAPE of .parts-separated.json changes.
+#   1 - flat: one model and one flat list of stems for the whole folder.
+#   2 - per stem: {"stems": {"bass": {"model": ..., "device": ...}, ...}}, because
+#       a folder can now legitimately hold bass from htdemucs and guitar from
+#       htdemucs_6s, and a single "model" field would have to lie about one of
+#       them.
+_PARTS_PROVENANCE_FORMAT = 2
+
+
+def _parts_provenance_stems(prov: Optional[dict]) -> dict:
+    """The per-stem records, whatever format the file on disk is in."""
+    if not isinstance(prov, dict):
+        return {}
+
+    stems = prov.get("stems")
+
+    # Format 2: already a mapping.
+    if isinstance(stems, dict):
+        return stems
+
+    # Format 1: a flat list, and everything in it came from the four-source
+    # model because that was the only one that existed.
+    if isinstance(stems, list):
+        return {str(name): {"model": prov.get("model", PARTS_SEPARATOR_ID),
+                            "device": prov.get("device", "unknown")}
+                for name in stems}
+
+    return {}
+
+
+def _write_parts_provenance(song: SongPaths, *, source_sha1: str, device: str,
+                            stems: Iterable[str], model: str) -> None:
+    """Record which model made which stem, MERGED with what is already there.
+
+    Merged rather than replaced: charting a guitar part must not erase the note
+    that bass.wav came from the four-source model, or the next bass request
+    would re-separate a stem that is already correct.
+
+    A source_sha1 that differs from the recorded one discards the lot — those
+    stems were made from a different recording and none of them can be trusted.
+    """
+    existing = _read_parts_provenance(song)
+    previous = _parts_provenance_stems(existing) \
+        if (existing or {}).get("sourceSha1") == source_sha1 else {}
+
+    records = dict(previous)
+    for name in stems:
+        records[str(name)] = {"model": model, "device": device}
+
     payload = {
         "tool": "practicechart",
         "stage": "separate-parts",
-        "model": "htdemucs (torchaudio)",
-        "separator": PARTS_SEPARATOR_ID,
-        "device": device,
+        "format": _PARTS_PROVENANCE_FORMAT,
         "sourceSha1": source_sha1,
-        "stems": list(_PART_STEMS),
+        "stems": records,
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     _parts_provenance_path(song).write_text(
         json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
+def separator_for_parts(parts: Iterable[str]) -> tuple[str, str, str]:
+    """(engine, model, separator id) that can produce every one of `parts`.
+
+    Guitar and piano exist only in the six-source checkpoint, so asking for
+    either promotes the whole run to it. Asking for bass or drums alone keeps
+    the four-source model, which does those two better - see _SIX_STEM_PARTS.
+    """
+    wanted = {str(p).lower() for p in parts}
+
+    unknown = wanted - set(_ALL_PART_STEMS)
+    if unknown:
+        raise SeparationError(
+            f"no separator produces the stem(s) {', '.join(sorted(unknown))}. "
+            f"Available: {', '.join(_ALL_PART_STEMS)}.")
+
+    if wanted & set(_SIX_STEM_PARTS):
+        return "demucs6", SIX_STEM_MODEL, PARTS6_SEPARATOR_ID
+
+    return "demucs", "htdemucs", PARTS_SEPARATOR_ID
+
+
 def separate_parts(
     song: SongPaths,
     *,
+    parts: Iterable[str] = _PART_STEMS,
     force: bool = False,
     python: Optional[str | Path] = None,
     model_dir: Optional[str | Path] = None,
@@ -655,39 +752,59 @@ def separate_parts(
     on_percent: Optional[PercentSink] = None,
     cancel: Optional[CancelCheck] = None,
 ) -> SeparationResult:
-    """Extract the BASS and DRUMS stems (HDemucs) for the per-part charts.
+    """Extract the stems the per-part charts are built from.
+
+    `parts` defaults to bass and drums, which is what this stage has always
+    meant. Naming guitar or piano promotes the run to htdemucs_6s, the only
+    checkpoint that separates them - see separator_for_parts().
 
     Separate from `separate_song` in BOTH model and contract: that stage owns
     stems/vocals.wav + backing.wav with the karaoke Roformer and must never be
-    replaced by a lower-quality separator; this one only ever touches
-    stems/bass.wav and stems/drums.wav, which nothing else produces.
+    replaced by a lower-quality separator; this one only ever touches the
+    per-part stems, which nothing else produces.
     """
     say: Progress = progress or (lambda _msg: None)
+
+    wanted = tuple(dict.fromkeys(str(p).lower() for p in parts))
+    engine, model, separator_id = separator_for_parts(wanted)
 
     source = song.source()
     if source is None:
         raise SeparationError(
             f"no source recording in {song.root} - there is nothing to separate.")
 
-    missing = [s for s in _PART_STEMS
-               if not (song.stems_dir / f"{s}.wav").exists()]
-
     source_sha1 = sha1_of_file(source)
 
+    # A stem counts as present only if the FILE is there AND provenance says it
+    # came from this exact recording. Either alone has been wrong before: a file
+    # with no provenance is a stem from some other song's import, and provenance
+    # with no file is a folder somebody has cleaned out by hand.
+    prov = _read_parts_provenance(song)
+    recorded = _parts_provenance_stems(prov) \
+        if (prov or {}).get("sourceSha1") == source_sha1 else {}
+
+    missing = [name for name in wanted
+               if name not in recorded
+               or not (song.stems_dir / f"{name}.wav").exists()]
+
     if not force and not missing:
-        prov = _read_parts_provenance(song)
-        if prov is not None and prov.get("sourceSha1") == source_sha1:
-            return SeparationResult(
-                vocals=None, instrumental=None, model=prov.get("model", ""),
-                device=prov.get("device", "unknown"), skipped=True,
-                reason=f"part stems already separated from this exact source "
-                       f"({prov.get('separator', '')})")
+        first = recorded.get(wanted[0], {}) if wanted else {}
+        return SeparationResult(
+            vocals=None, instrumental=None, model=str(first.get("model", "")),
+            device=str(first.get("device", "unknown")), skipped=True,
+            reason="part stems already separated from this exact source ("
+                   + ", ".join(f"{n}: {recorded[n].get('model', '?')}"
+                               for n in wanted if n in recorded) + ")")
+
+    if prov is not None and (prov or {}).get("sourceSha1") != source_sha1:
         say("source recording changed since the last part separation; re-separating")
 
     interpreter = find_separator_python(python)
     models = Path(model_dir) if model_dir else default_model_dir()
-    say(f"stage 0b: separating {source.name} into part stems "
-        f"(HDemucs; first run downloads ~160 MB of weights)")
+
+    size_hint = "~1 GB" if engine == "demucs6" else "~160 MB"
+    say(f"stage 0b: separating {source.name} into {', '.join(wanted)} "
+        f"({separator_id}; first run downloads {size_hint} of weights)")
     say(f"  interpreter {interpreter}")
 
     work = song.cache_dir / "separate-parts"
@@ -697,8 +814,8 @@ def separate_parts(
             stale.unlink()
 
     result = _run_driver(interpreter, audio=source, out_dir=work,
-                         model="htdemucs", model_dir=models, say=say,
-                         on_percent=on_percent, cancel=cancel, engine="demucs")
+                         model=model, model_dir=models, say=say,
+                         on_percent=on_percent, cancel=cancel, engine=engine)
 
     outputs = [str(p) for p in result.get("outputs", [])]
     device = str(result.get("device", "unknown"))
@@ -707,7 +824,7 @@ def separate_parts(
 
     written: list[Path] = []
 
-    for stem in _PART_STEMS:
+    for stem in wanted:
         match = None
 
         for name in outputs:
@@ -728,7 +845,8 @@ def separate_parts(
         written.append(dest)
         say(f"  wrote {dest.name}")
 
-    _write_parts_provenance(song, source_sha1=source_sha1, device=device)
+    _write_parts_provenance(song, source_sha1=source_sha1, device=device,
+                            stems=wanted, model=separator_id)
 
     for leftover in work.glob("*"):
         if leftover.is_file():
@@ -740,4 +858,4 @@ def separate_parts(
 
     return SeparationResult(
         vocals=None, instrumental=None,
-        model="htdemucs (torchaudio)", device=device, skipped=False, reason="")
+        model=separator_id, device=device, skipped=False, reason="")

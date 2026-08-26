@@ -62,6 +62,41 @@ namespace
         return {};
     }
 
+    /** "G", "f#", "Eb", "Bb" ... or a bare pitch-class number. Returns the
+        pitch class 0-11, or 0 (C) for anything unrecognised — including an
+        absent key, which is the common case and must not fail the load. */
+    int parseKeyPitchClass (const juce::String& s)
+    {
+        static const char* const names[12] =
+            { "c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b" };
+
+        const auto t = s.trim();
+
+        if (t.isEmpty())
+            return 0;
+
+        if (t.containsOnly ("0123456789"))
+            return ((t.getIntValue() % 12) + 12) % 12;
+
+        auto base = t.toLowerCase();
+
+        // A leading flat is the enharmonic of one semitone down; everything
+        // else is read as written.
+        if (base.length() > 1 && base[1] == 'b')
+            return ((base[0] - 'c' + 11) % 12 + 12) % 12;
+
+        const bool sharp = base.contains ("#");
+
+        if (sharp)
+            base = base.upToFirstOccurrenceOf ("#", false, false);
+
+        for (int i = 0; i < 12; ++i)
+            if (base == names[i])
+                return sharp ? ((i + 1) % 12) : i;
+
+        return 0;
+    }
+
     NoteType parseNoteType (const juce::String& s)
     {
         if (s == "golden")    return NoteType::golden;
@@ -72,8 +107,7 @@ namespace
     }
 
     SyllableRole parseSyllableRole (const juce::String& s)
-    {
-        if (s == "wordStart")    return SyllableRole::wordStart;
+    {        if (s == "wordStart")    return SyllableRole::wordStart;
         if (s == "continuation") return SyllableRole::continuation;
         if (s == "melisma")      return SyllableRole::melisma;
         return SyllableRole::none;
@@ -126,6 +160,24 @@ std::unique_ptr<Chart> Chart::parse (const juce::var& json, juce::String& error)
 
     if (! (chart->tuningHz > 0.0))
         chart->tuningHz = 440.0;
+
+    // Optional "key": the pitch class Nashville naming is relative to. The
+    // offline pipeline records it when it knows it; a chart without one simply
+    // keeps the C default, which is honest only insofar as it is labelled —
+    // see getKeyRootPitchClass().
+    //
+    // Read as the RAW property, not via getString: the pipeline writes a bare
+    // number ("key": 7) and getString() would silently turn that into "absent".
+    if (auto* songObj = song.getDynamicObject())
+    {
+        if (songObj->hasProperty ("key"))
+        {
+            const auto kv = songObj->getProperty ("key");
+
+            if (! kv.isVoid() && ! kv.isUndefined() && ! kv.isObject())
+                chart->keyRootPitchClass = parseKeyPitchClass (kv.toString());
+        }
+    }
 
     if (chart->title.isEmpty())
         chart->title = chart->songId.isNotEmpty() ? chart->songId : juce::String ("Untitled");

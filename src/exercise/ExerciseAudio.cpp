@@ -28,29 +28,67 @@ namespace
     /** String stiffness. A real string's partials are not exact multiples of the
         fundamental — f(n) = n·f0·sqrt(1 + B·n²) — and that slight stretch is a
         large part of why a piano sounds like a piano and an additive stack of
-        exact harmonics sounds like an organ. */
-    constexpr double kInharmonicity = 0.00045;
+        exact harmonics sounds like an organ. Kept LOW here: an upright with
+        worn hammers, warm rather than metallic. */
+    constexpr double kInharmonicity = 0.00030;
 
     /** Hammers strike about an eighth of the way along the string, which nulls
         the 8th partial and thins the ones either side of it. One multiply at
         setup, and without it the tone is noticeably more nasal. */
     constexpr double kHammerPosition = 1.0 / 8.0;
 
-    /** Partial amplitudes fall off as 1/n^this. Near the 1/n² of an ideal struck
-        string: bright enough to place the note, warm enough not to compete with
-        the singer's own upper harmonics. */
-    constexpr double kPartialRolloff = 1.9;
+    /** Partial amplitudes fall off as 1/n^this. Steeper than the ideal struck
+        string's 1/n² on purpose — this is a soft upright meant to sit UNDER a
+        voice, not compete with it. At 1.9 the tone reads as bright; at 2.6 the
+        fundamental and lower partials carry it and the attack loses its edge. */
+    constexpr double kPartialRolloff = 2.6;
 
     /** Ring time of the fundamental at middle C, and how much faster each
         partial above it dies away. The upper partials decaying FIRST is the
         signature of a struck string — it is what makes the note settle into a
-        purer tone a moment after the strike instead of buzzing at one colour. */
-    constexpr double kT60AtMiddleC    = 6.0;
-    constexpr double kT60PerPartial   = 0.55;
-    constexpr double kT60Min          = 1.8;
-    constexpr double kT60Max          = 6.5;
+        purer tone a moment after the strike instead of buzzing at one colour.
 
-    constexpr double kPianoAttackSeconds = 0.004;
+        Shorter than a concert grand on purpose: felt dampers and front-room
+        acoustics, so a held guide note settles quickly into something the
+        singer can lean against without the previous note still hanging over it. */
+    constexpr double kT60AtMiddleC    = 3.5;
+    constexpr double kT60PerPartial   = 0.55;
+    constexpr double kT60Min          = 1.1;
+    constexpr double kT60Max          = 4.0;
+
+    /** A slow attack is what makes a hammer read as FELT rather than hard.
+        Four milliseconds is a forte strike; nine is someone playing gently,
+        which is how an accompanist plays under a singer. */
+    constexpr double kPianoAttackSeconds = 0.009;
+
+    //== The drum voices ======================================================
+    /** A kick is a sine whose pitch collapses — beater attack into shell tone.
+        110 Hz falling to 45 Hz inside sixty milliseconds is the whole gesture;
+        slower than that it reads as a bass note, faster as a tick. */
+    constexpr float  kKickStartHz       = 110.0f;
+    constexpr float  kKickEndHz         = 45.0f;
+    constexpr double kKickSweepSeconds  = 0.06;
+    constexpr double kKickT60Seconds    = 0.30;
+    constexpr double kKickMaxSeconds    = 0.50;
+
+    /** A snare is two things at once: a short tonal body (the shell, ~180-330
+        Hz) and the longer broadband snap of the wires underneath it. Neither
+        alone reads as a snare; the body without the wires is a tom, the wires
+        without the body is static. */
+    constexpr float  kSnareBody1Hz      = 185.0f;
+    constexpr float  kSnareBody2Hz      = 330.0f;
+    constexpr double kSnareBodyT60      = 0.08;
+    constexpr double kSnareNoiseT60     = 0.16;
+    constexpr double kSnareMaxSeconds   = 0.35;
+
+    /** A closed hat: white noise through a crude first-difference highpass,
+        gone almost before it started. The difference IS the metal — there is
+        no tonal content to model, which is why hats survive terrible PAs. */
+    constexpr double kHatT60Seconds     = 0.05;
+    constexpr double kHatMaxSeconds     = 0.12;
+
+    /** Shared fade so no truncated hit ends in a click. */
+    constexpr double kDrumFadeSeconds   = 0.008;
 
     /** How far the note rings past the span it was asked for, and the fade
         applied at the very end of that so a truncated note cannot click. */
@@ -352,6 +390,126 @@ void ExerciseAudio::addPluckNote (juce::AudioBuffer<float>& buffer, double start
 }
 
 //==============================================================================
+void ExerciseAudio::addDrumHit (juce::AudioBuffer<float>& buffer, double startSeconds,
+                                const juce::String& syllable,
+                                float amplitude, double sampleRate)
+{
+    const auto start = (int) std::llround (startSeconds * sampleRate);
+
+    if (start < 0 || start >= buffer.getNumSamples()
+          || amplitude <= 0.0f || sampleRate <= 0.0)
+        return;
+
+    // Which voice of the kit this hit asks for. The chart carries the answer in
+    // the note's syllable — "K", "S", "H" for the beat patterns, "R"/"L" for
+    // the rudiments, all of which land on a snare. Falling back to the snare
+    // rather than to silence: an unlabelled hit should sound SOMETHING.
+    const auto first = syllable.isNotEmpty() ? (char) syllable[0] : 'S';
+
+    const bool kick  = first == 'K';
+    const bool hat   = first == 'H';
+
+    const auto maxSeconds = kick ? kKickMaxSeconds
+                          : hat  ? kHatMaxSeconds
+                                 : kSnareMaxSeconds;
+
+    const auto n = juce::jmin ((int) std::llround (maxSeconds * sampleRate),
+                               buffer.getNumSamples() - start);
+
+    if (n <= 0)
+        return;
+
+    // Deterministic LCG for the noise voices, same reasoning as the pluck:
+    // identical renders on every load, no global generator state touched.
+    uint32_t seed = kick ? 0x51ed5eedu : hat ? 0x00c0ffeeu : 0xdec0bad5u;
+    const auto nextRand = [&seed]() noexcept
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return (float) (int32_t) seed / 2147483648.0f;   // -1..1
+    };
+
+    const auto t60     = kick ? kKickT60Seconds
+                       : hat  ? kHatT60Seconds
+                              : kSnareNoiseT60;   // the wires set a snare's length
+    const auto decay   = std::exp (-std::log (1000.0) / (t60 * sampleRate));
+    const auto fadeLen = juce::jmax (1, (int) std::llround (kDrumFadeSeconds * sampleRate));
+
+    float env = 1.0f;
+
+    // Kick-only state: swept-sine phase, integrated per sample because the
+    // frequency is itself changing.
+    //
+    // THE RECURRENCE MULTIPLIES BY sweepDecay AND NOTHING ELSE.
+    //
+    // It used to be `end + span * decay * (hz - end)`, mixing the CLOSED FORM
+    //     f(t) = end + span * exp(-t/tau)
+    // with the step form. That makes the step gain span*decay = 64.98, not
+    // 0.9997 — so the "sweep" multiplies by 65 every sample: 110 Hz, 4.3 kHz,
+    // 274 kHz, and float overflow inside 20 samples. `phase += inf` then makes
+    // every subsequent sin() a NaN.
+    //
+    // The damage was not confined to the kick, which is why it was worth
+    // chasing rather than tweaking. addSample() ACCUMULATES, so every later hit
+    // landing inside the kick's half-second of NaN was added to a NaN and
+    // vanished too — a hat on the "&" of 1 simply did not exist. And it hid
+    // from the ear as well as the meter: NaN is silence through most audio
+    // paths, so the drum guide just sounded like it was missing half the
+    // groove.
+    double phase = 0.0;
+    const auto sweepDecay = std::exp (-1.0 / (kKickSweepSeconds * sampleRate));
+    float sweepHz = kKickStartHz;
+
+    // Snare-only state: two shell tones plus the wire noise.
+    double bodyPhase1 = 0.0, bodyPhase2 = 0.0;
+    float prevNoise = 0.0f;
+
+    for (int i = 0; i < n; ++i)
+    {
+        env *= decay;
+
+        const auto fall = i >= n - fadeLen ? (float) (n - i) / (float) fadeLen : 1.0f;
+        float s = 0.0f;
+
+        if (kick)
+        {
+            phase += juce::MathConstants<double>::twoPi * (double) sweepHz / sampleRate;
+            sweepHz = kKickEndHz + (sweepHz - kKickEndHz) * (float) sweepDecay;
+
+            s = (float) std::sin (phase);
+        }
+        else if (hat)
+        {
+            const auto white = nextRand();
+            s = white - prevNoise;      // first difference: crude highpass
+            prevNoise = white;
+        }
+        else
+        {
+            bodyPhase1 += juce::MathConstants<double>::twoPi
+                            * (double) kSnareBody1Hz / sampleRate;
+            bodyPhase2 += juce::MathConstants<double>::twoPi
+                            * (double) kSnareBody2Hz / sampleRate;
+
+            const auto white = nextRand();
+            const auto snap  = white - prevNoise;   // brighten the wire noise
+            prevNoise = white;
+
+            // Body dies faster than the wires (kSnareBodyT60 vs kSnareNoiseT60).
+            const auto bodyEnv = env * env;
+
+            s = 0.45f * (float) std::sin (bodyPhase1) * bodyEnv
+              + 0.30f * (float) std::sin (bodyPhase2) * bodyEnv
+              + 0.55f * snap * env;
+        }
+
+        const auto out = s * amplitude * env * fall;
+
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            buffer.addSample (ch, start + i, out);
+    }
+}
+
+//==============================================================================
 void ExerciseAudio::addVoiceNote (juce::AudioBuffer<float>& buffer, InstrumentId instrument,
                                   double startSeconds, double sustainSeconds,
                                   double frequency, float amplitude, double sampleRate)
@@ -374,7 +532,7 @@ void ExerciseAudio::addVoiceNote (juce::AudioBuffer<float>& buffer, InstrumentId
             break;
 
         case InstrumentId::drums:
-            break;   // no guide tone exists for drums — see renderGuideTone
+            break;   // drums are handled by addDrumHit — see renderGuideTone
 
         case InstrumentId::voice:
         case InstrumentId::piano:
@@ -445,12 +603,28 @@ juce::AudioBuffer<float> ExerciseAudio::renderGuideTone (const Chart& chart,
     if (sampleRate <= 0.0)
         return {};
 
-    // An unpitched instrument has no note to be guided to. Ringing the drum
-    // lanes' display MIDIs would teach the player nothing and actively lie —
-    // the lanes exist so the highway has somewhere to draw, not because a
-    // kick "is" MIDI 36.
+    // An unpitched instrument still gets a guide track — but what it guides is
+    // the BEAT, not a pitch. Each chart note's syllable names its voice of the
+    // kit ("K"/"S"/"H", or "R"/"L" for a rudiment), and the hit is synthesised
+    // in that voice, so a drum student hears the groove they are meant to play
+    // rather than a metronome that ignores half of what is on the highway.
+    // It lives on the reference deck like every guide: silencing it leaves the
+    // click, so "play along without the demo beat" stays one toggle away.
     if (! Instruments::get (spec.instrument).pitched)
-        return makeStereoBuffer (chart.getDurationSeconds() + 1.0, sampleRate);
+    {
+        auto buffer = makeStereoBuffer (chart.getDurationSeconds() + 1.0, sampleRate);
+
+        for (const auto& note : chart.getNotes())
+        {
+            if (note.durationSeconds <= 0.0)
+                continue;
+
+            addDrumHit (buffer, note.startSeconds, note.syllable,
+                        kToneAmplitude, sampleRate);
+        }
+
+        return buffer;
+    }
 
     auto buffer = makeStereoBuffer (chart.getDurationSeconds() + 1.0, sampleRate);
 
@@ -472,7 +646,14 @@ juce::AudioBuffer<float> ExerciseAudio::renderGuideTone (const Chart& chart,
         // the long-tone exercise silent for its second half — the player is left
         // holding a note with nothing to check it against at exactly the point
         // where a held note starts to drift.
-        for (double offset = 0.0; offset < note.durationSeconds - 0.4; offset += restrikeEvery)
+        //
+        // The FIRST strike is unconditional. Gating it on
+        // `durationSeconds - 0.4 > 0` silenced every short-note exercise
+        // outright: an eighth-note riff at 96 bpm is a quarter of a second per
+        // note, which fails that test and renders nothing at all.
+        for (double offset = 0.0;
+             offset <= 0.0 || offset < note.durationSeconds - 0.4;
+             offset += restrikeEvery)
             addVoiceNote (buffer, spec.instrument, note.startSeconds + offset,
                           note.durationSeconds - offset, hz,
                           offset > 0.0 ? kToneAmplitude * kRestrikeAmplitude : kToneAmplitude,

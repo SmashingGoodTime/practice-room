@@ -28,7 +28,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 import click
 
@@ -803,7 +803,9 @@ def _report_part_chart(song: SongPaths, result: "PartChartResult", rep: Reporter
         chart=str(result.chart_path),
         notes=result.notes,
         phrases=result.phrases,
-        warnings=1 if result.part == "drums" else 0,
+        # drums carries RHYTHM_ONLY_CHART; guitar and piano carry
+        # MONOPHONIC_REDUCTION. Bass is the only part with nothing to declare.
+        warnings=0 if result.part == "bass" else 1,
         lyricSource="none",
         separator="htdemucs (torchaudio)",
         durationSeconds=None,
@@ -822,16 +824,25 @@ def _run_separate_parts(
     force: bool,
     rep: "Reporter",
     *,
+    parts: Optional[Sequence[str]] = None,
     python: Optional[str] = None,
     cancel: Optional[Callable[[], bool]] = None,
 ) -> bool:
-    """Stage 0b: HDemucs bass/drums stems. FATAL on failure - unlike the vocal
-    stage there is no degraded fallback that produces an honest part chart."""
+    """Stage 0b: the per-part stems. FATAL on failure - unlike the vocal stage
+    there is no degraded fallback that produces an honest part chart.
+
+    `parts` decides the MODEL as well as the output: asking for guitar or piano
+    promotes the run to htdemucs_6s, which is the only checkpoint that separates
+    them. Asking only for bass or drums keeps the four-source model, which does
+    those two better. See separate.separator_for_parts.
+    """
     from .separate import (SeparationCancelled, SeparationError, separate_parts)
+
+    wanted = tuple(parts) if parts else ("bass", "drums")
 
     rep.stage("separate-parts")
     try:
-        result = separate_parts(song, force=force, python=python,
+        result = separate_parts(song, parts=wanted, force=force, python=python,
                                 progress=rep.say,
                                 on_percent=lambda pct, msg: rep.percent(pct, msg),
                                 cancel=cancel)
@@ -858,8 +869,8 @@ def _pipeline_part(
     separator_python: Optional[str] = None,
     cancel: Optional[Callable[[], bool]] = None,
 ) -> "PartChartResult":
-    """Bass / drums path of the pipeline. Writes chart-<part>.json."""
-    from .parts import build_bass_part, build_drums_part
+    """Per-part path of the pipeline. Writes chart-<part>.json."""
+    from .parts import build_drums_part, build_pitched_part
 
     stop = cancel or (lambda: False)
 
@@ -870,13 +881,20 @@ def _pipeline_part(
         _run_separate(song, force, rep, python=separator_python, cancel=stop)
 
     _abort_if_cancelled(stop)
-    _run_separate_parts(song, force, rep, python=separator_python, cancel=stop)
+
+    # Only the stem this chart is actually for. Separating all six every time a
+    # bassist imports a song would cost them the six-source model's worse bass.
+    _run_separate_parts(song, force, rep, parts=(part,),
+                        python=separator_python, cancel=stop)
 
     _abort_if_cancelled(stop)
     rep.stage("chart")
 
-    builder = build_bass_part if part == "bass" else build_drums_part
-    return builder(song, rep.say, force=force, phrase_gap=phrase_gap)
+    if part == "drums":
+        return build_drums_part(song, rep.say, force=force, phrase_gap=phrase_gap)
+
+    return build_pitched_part(song, part, rep.say,
+                              force=force, phrase_gap=phrase_gap)
 
 
 def _separation_options(func):
@@ -906,14 +924,17 @@ def _lyric_options(func):
 def _part_option(func):
     """--part, shared by build and add-song."""
     return click.option("--part", default="voice",
-                        type=click.Choice(["voice", "bass", "drums"]),
+                        type=click.Choice(["voice", "bass", "guitar",
+                                           "piano", "drums"]),
                         show_default=True,
                         help="Which PART to chart. voice: the vocal melody "
                              "(default, stages 0-5). bass: the bass line via an "
-                             "HDemucs stem + pyin -> chart-bass.json. drums: the "
+                             "HDemucs stem + pyin -> chart-bass.json. guitar / "
+                             "piano: the same, from an htdemucs_6s stem - SINGLE "
+                             "LINE ONLY, since the chart format has no chords; "
+                             "the chart carries a warning saying so. drums: the "
                              "drum hits as a rhythm-only chart -> "
-                             "chart-drums.json. Guitar and piano parts cannot be "
-                             "isolated with available models; use voice for those."
+                             "chart-drums.json."
                         )(func)
 
 

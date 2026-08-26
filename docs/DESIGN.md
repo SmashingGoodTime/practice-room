@@ -70,17 +70,20 @@ rename to Practice Room, no migration from Vocal Trainer — see below).
 >   `add-song --part`) writes sibling charts next to chart.json, sharing the
 >   song folder and backing.wav:
 >     - `chart-bass.json`  — the bass line: HDemucs four-stem separation
->       (torchaudio's bundled model; audio-separator has no multi-stem models)
->       → `stems/bass.wav` → librosa.pyin at 35-300 Hz (SwiftF0 floors at
->       46.9 Hz, below the open E string) → a dedicated monophonic segmenter.
->       The part's stem doubles as the guide audio.
+>       (torchaudio's bundled model) → `stems/bass.wav` → librosa.pyin at
+>       35-300 Hz (SwiftF0 floors at 46.9 Hz, below the open E string) → a
+>       dedicated monophonic segmenter. The part's stem doubles as the guide
+>       audio.
 >     - `chart-drums.json` — the drum hits as a RHYTHM-only chart on one lane
 >       (`x` marks each hit): HDemucs `stems/drums.wav` → onset times only,
 >       scored purely on timing by the app's onset mode. Ships an explicit
 >       RHYTHM_ONLY_CHART warning.
->     - Guitar and piano parts cannot be isolated with available models; they
->       practise the vocal melody (or any other chart) and are tracked with the
->       wider per-instrument search margin.
+>     - `chart-guitar.json` / `chart-piano.json` — the same pyin path from
+>       `stems/guitar.wav` / `stems/piano.wav`, which come from the SIX-source
+>       checkpoint **htdemucs_6s** (`audio-separator`'s registry, already in
+>       `.venv-separate`). Guitar tracks 75-1400 Hz, piano 55-2100 Hz. **Single
+>       line only** — the chart format has no simultaneous notes — so both ship
+>       a `MONOPHONIC_REDUCTION` warning. See section 4.
 > * The exercise guide tone sounds like the instrument being practised:
 >   struck-string additive synthesis for voice/piano, Karplus-Strong plucked
 >   strings for guitar/bass (darker and longer for bass). Drums get no tone.
@@ -89,7 +92,11 @@ rename to Practice Room, no migration from Vocal Trainer — see below).
 >   remains as line-level context, enlarged. Note names on bars default larger.
 > * Every generated exercise now ships plain-words playing instructions
 >   (fingering/sticking/breathing), shown once when the exercise is first
->   loaded and reachable from the overflow menu ("How to play this exercise").
+>   loaded and reachable from the overflow menu ("How to play this exercise") —
+>   **as a diagram, as words, and read aloud.** See section 7, "Instructions".
+>   The diagram is DERIVED FROM THE EXERCISE'S OWN CHART: a fretboard box for
+>   guitar/bass, the lit keys for piano, the melodic contour for voice, and the
+>   sticking strip for drums.
 > * Instrument selection lives at the top of the Exercises menu and is persisted
 >   per install; selecting an instrument applies its tolerance defaults to the
 >   session.
@@ -509,7 +516,60 @@ pip install "librosa==0.11.0" "pretty-midi==0.2.11.post0" "music21==10.5.0"
 pip install "numpy>=2.1" "scipy>=1.13" "click>=8.1" "mir_eval>=0.8"
 ```
 
-**Do NOT install:** `basic-pitch` (frozen at 0.4.0 since Aug 2024; on Windows Python ≥3.11 it drags in `tensorflow<2.15.1` which forces `numpy<2` and breaks both `whisperx` and `audio-separator`). `madmom` (2018 sdist, no wheels, needs MSVC Build Tools, and is **non-commercial licensed**). `crepe` (0.0.16, requires TensorFlow that isn't even declared in its metadata). `spleeter` (TF1-era, worst quality at ~5.9 dB SDR). NeMo Forced Aligner (Pynini blocks pip on Windows).
+**Do NOT install:** `basic-pitch` **with its default dependency set** (frozen at 0.4.0 since Aug 2024; on Python ≥3.11 its base metadata requires `tensorflow<2.15.1`, which forces `numpy<2` and breaks both `whisperx` and `audio-separator`). Installed `--no-deps` it is fine and TensorFlow-free — see "What real chord charts would need" in stage 0b. `madmom` (2018 sdist, no wheels, needs MSVC Build Tools, and is **non-commercial licensed**). `crepe` (0.0.16, requires TensorFlow that isn't even declared in its metadata). `spleeter` (TF1-era, worst quality at ~5.9 dB SDR). NeMo Forced Aligner (Pynini blocks pip on Windows).
+
+### Stage 0b — Per-part stems: which separator, and why two of them
+
+`practicechart build --part <bass|guitar|piano|drums>` writes a sibling chart from
+the player's own part. Two separators serve it, chosen from the part:
+
+| Part | Stem from | Model |
+|---|---|---|
+| bass, drums | `HDEMUCS_HIGH_MUSDB` bundled in torchaudio | four sources: vocals, drums, bass, other |
+| guitar, piano | `htdemucs_6s.yaml` via `audio-separator` | six: vocals, drums, bass, **guitar**, **piano**, other |
+
+**The six-source model is not "the four-source one plus two."** Splitting `other`
+into guitar and piano costs it accuracy on the stems the two models share — by
+audio-separator's own registry scores (MUSDB SDR):
+
+| stem | `htdemucs` | `htdemucs_6s` |
+|---|---|---|
+| bass | **11.64** | 10.10 |
+| drums | **9.45** | 8.47 |
+| vocals | **9.87** | 9.57 |
+
+So a bassist importing a song still gets the four-source bass, and `htdemucs_6s`
+runs only when guitar or piano is actually asked for. A song folder can end up
+holding stems from both, which is why `.parts-separated.json` records provenance
+**per stem** (format 2) rather than once per folder — a guitar import must not
+erase the note that `bass.wav` came from the better model, or the next bass
+request would re-separate a stem that was already right.
+
+**No new dependency.** `audio-separator` is already in `.venv-separate` for the
+BS-Roformer vocal stage, and `htdemucs_6s` is in the registry of the version
+installed. The driver's `--engine demucs6` is the same code path as `roformer` —
+audio-separator only ever gets handed a checkpoint filename.
+
+**Guitar and piano charts are SINGLE LINES, and the chart says so.** Both
+instruments are polyphonic; the chart format is not (`validate()` enforces that
+notes may abut but never overlap, and the highway, the octave-folded trace and
+`TakeScorer`'s one-active-note model are all built on that). `librosa.pyin`
+reports one f0 per frame, so a strummed chord comes out as whichever voice
+dominates, wandering as the strum decays. That is genuinely useful for a riff, a
+lead break or a right-hand melody, and genuinely misleading for rhythm playing —
+so every such chart ships a `MONOPHONIC_REDUCTION` warning rather than presenting
+a guess as a part.
+
+**What real chord charts would need.** The schema must grow simultaneous notes
+first — that is the blocker, not the transcription. `basic-pitch` is a working
+polyphonic transcriber and, contrary to the "Do NOT install" note above, it
+*can* live in the ONNX-only analysis venv: the 0.4.0 wheel ships
+`saved_models/icassp_2022/nmp.onnx` (225 KB) and selects the ONNX backend
+whenever `onnxruntime` is importable, so installed `--no-deps` it pulls in no
+TensorFlow and forces no numpy downgrade. Measured on this repo's own
+`saving-for-today/backing.wav`: 30 s of full band mix in **2.9 s on CPU**
+(10.5× realtime), 274 note events, mean polyphony 2.8, max 6. The hard part is
+everything downstream of it.
 
 ### Processing stages
 
@@ -1011,7 +1071,137 @@ Five product consequences, all of which are genuine differentiators over every k
 | Staff lines | E4 G4 B4 D5 F5 / G2 B2 D3 F3 A3, **at true pitch height** | `highway.backgroundStyle` |
 | Ledger lines | C2 E2 **C4** A5 C6, at `staffLedger` | — |
 | Clef gutter | **18 px**, letter on the line it names | — |
-| Single-row toolbar minimum | **790 px** of window width | — |
+| Single-row toolbar minimum | **790 px** of window width, ×`uiFontPx / 14` | — |
+
+### Geometry — the chrome (M6+++)
+
+Everything above the highway and below it — toolbar, menus, call-outs — is drawn
+by `PracticeRoomLookAndFeel` from the palette already in `theme.json`. Before
+this it was stock `juce::LookAndFeel_V4` with a few colour IDs poked at it, and
+the window read as two programs: a themed instrument with a grey utility bar
+bolted on. **The chrome defines no colours of its own** — fill from `panel`,
+borders from `gridLine`, type from `text`/`textDim`, and the on/pressed state
+from `targetBarActive`. A new preset therefore gets a matching toolbar for free,
+and nothing in the LookAndFeel branches on which preset is loaded.
+
+| Property | Value | `theme.json` |
+|---|---|---|
+| Body type | **14 px** (Projection 19, High Contrast 16) | `ui.fontPx` |
+| Header type | **17 px** (Projection 24, High Contrast 20) | `ui.titleFontPx` |
+| Footer / menu section headers | **11.5 px** (Projection 15, High Contrast 13) | `ui.smallFontPx` |
+| Spacing unit | **8 px**; ×1 between related controls, **×1.5** between groups, **×1.25** window inset, **÷2** inside the transport cluster | `ui.spacingPx` |
+| Control corner radius | **5 px** | `ui.cornerRadiusPx` |
+| Control border | **1 px** (Projection and High Contrast 2) | `ui.borderPx` |
+| Control fill at rest | `panel` interpolated **10%** toward `text` | — |
+| Control fill on hover | rest interpolated a further **9%** toward `text` | — |
+| Control fill when on / pressed | `targetBarActive` (pressed: ×0.85 brightness) | — |
+| Button widths | **measured from the label** at `ui.fontPx`, with the old fixed values kept as minimums | — |
+| Menu section headers | **upper case** at `ui.smallFontPx`, with a `gridLine` rule under them | — |
+
+**Button widths are measured, not tabulated.** Every control on the bar used to
+be a hand-picked pixel count that happened to fit its label at 14 px. The moment
+a preset moved the type scale, "Load chart…" became "Load cha…" — in exactly the
+two presets (Projection, High Contrast) that exist because somebody could not
+read the small one. The tabulated numbers survive as minimums, which is what they
+were really for: `|<` measures 12 px and needs 30 to be hittable.
+
+**A `PopupMenu` does not inherit the LookAndFeel of the component it is anchored
+to.** `PopupMenu::MenuWindow` asks `findLookAndFeel()`, which for a top-level
+menu returns only what `PopupMenu::setLookAndFeel()` was given and otherwise
+falls back to the process default. Every menu in the app — the entire exercise
+library included — must be handed the LookAndFeel explicitly. Submenus inherit
+from their parent menu window, so the top level is enough. (`ComboBox` already
+does this for its own popup; nothing else does.)
+
+**The note name inside a bar uses `Colour::contrasting(0.95f)`, not a hard
+black/white pick.** It looks like a colour that could be simplified and it
+cannot: `contrasting()` chooses its end by `getPerceivedBrightness()` — the same
+split a hard pick would use — but *overlays* at 95% instead of substituting, so
+it keeps 5% of the fill's hue and lands nearer the true end. Because the name is
+then drawn at `noteNameAlpha` (0.92), a hard pick composites *lighter* than
+`contrasting()` does. Measured across all seven presets on the render harness:
+7.88:1 → 7.29:1 on Midnight, 5.13:1 → 4.94:1 on Desert Daylight, no better
+anywhere. Leave it alone.
+
+**Prose that reaches the screen must be decoded as UTF-8.**
+`juce::String(const char*)` reads its input as `CharPointer_ASCII` — it asserts
+in a debug build on any byte above 127 and silently mangles in Release. The
+exercise instructions in `ExerciseLibrary.cpp` are full of em dashes, so 24 of
+the 29 how-to texts were being cut off at their first dash. The fix belongs in
+the accessors (`getName`/`getPurpose`/`getHowTo` all call `String::fromUTF8`),
+not in flattening the prose, so that writing a proper dash into a new exercise
+stays safe. `tests/test_instruments.cpp` guards it.
+
+### Instructions — diagram, words, voice
+
+An instruction arrives at the worst possible moment: you have just picked an
+exercise, the count-in is about to start, and your hands are on the instrument.
+So it is delivered three ways, and each one covers what the others cannot.
+
+**The diagram is derived from the exercise's own chart, never hand-authored.**
+Twenty-nine hand-drawn pictures would be twenty-nine things to maintain, and the
+first pattern change would leave one of them quietly lying. Deriving means the
+picture is either right or visibly broken, and it transposes for free — the same
+exercise on C3 and on F3 is a different fret position and a different set of
+keys, with nothing in the drawing code aware that transposition happened.
+
+| Instrument | Picture | What it shows |
+|---|---|---|
+| Guitar, bass | fretboard | dots inside one hand position, finger numbers in the dots, inlays and fret numbers so the position is placeable |
+| Piano | keyboard | whole octaves, the played keys lit and named |
+| Voice | contour | the melodic shape as steps, joined — an arpeggio reads as leaps, a scale as steps |
+| Drums | *(none)* | the sticking strip alone, which for a rudiment IS the whole answer |
+
+Every kind also gets the **sequence strip** along the bottom, with cell width
+proportional to duration: "what do I play, in what order, for how long" is the
+same question on every instrument. A rest is drawn as a rule through a gap, not
+as an empty cell — what happens there is that you breathe.
+
+**One repetition, not the whole exercise.** A diagram is the shape you repeat;
+the chart is that shape walked up and back down for ninety seconds. Capped at
+`Diagrams::kMaxSteps` (18).
+
+**Choosing the fret position is the whole problem.** A pitch is playable at up to
+six places on a guitar and only one set of them is the exercise. Two rules, and
+both were got wrong first in ways that unit tests passed straight through:
+
+1. *The window* — the lowest five frets that can hold every note, scored by how
+   many notes it can **fret**. Coverage alone is not enough, because fret 0
+   belongs to every window: "lowest window that fits" is nearly always window 0,
+   fitting by shoving whatever it cannot reach onto an open string. That put the
+   spider walk's fourth note on an open G — not the exercise, and not even the
+   same hand shape.
+2. *The string* — in ascending pitch order, the lowest string that can play the
+   note and is not below the string the previous note used. This is the move a
+   player makes without thinking, and it produces both the right answers: four
+   frets on **one** string for the spider walk, and the textbook
+   two-notes-per-string spread for the pentatonic box.
+
+An earlier tie-break preferred the window using the **most strings** — reasoning
+that a box should look like a box. It kept the box and wrecked the spider walk,
+scattering four chromatic notes over three strings with every dot dutifully
+inside the window. `pr_instrument_tests` asserted "in position" and passed; only
+the rendered PNG showed it. *"In position" is not the same claim as "in one
+place."* Both claims are now asserted, on generated exercises rather than
+hand-written note lists.
+
+**Speech uses the operating system's voice.** `spd-say` (speech-dispatcher) or
+`espeak-ng` on Linux, `say` on macOS, PowerShell's `System.Speech` on Windows.
+Piper and friends are better voices and every one costs a dependency in the
+shipped binary, a 20-60 MB model, and a THIRD-PARTY.md entry — to read four
+sentences the person has already chosen a voice and a rate for. Where none is
+found the button is simply absent, and nothing anywhere is speech-only.
+
+The text is prepared before it is spoken (`ExerciseSpeech::toSpokenForm`):
+hyphens **between digits** become spaces, because most voices read "1-2-3" as
+arithmetic and the exercise whose name is its pattern is exactly the one that
+matters; hyphens inside words are left alone; em dashes become commas, which is
+the same pause the page uses and a thing every synthesiser already handles.
+
+Text reaches the synthesiser through `argv` on POSIX and through a temp **file**
+on Windows — never a shell. The prose is not attacker-supplied, but "the input is
+trusted" is the assumption that stops being true the day somebody makes the
+instructions editable.
 
 **The bar's drawn height IS the full-credit window.** This is the single highest-value visual decision in the whole design. Performous does it (`barHeight() { return 2.0 * thresholdForFullScore(); }`) and Harmonix patented it ("the note tubes become 'fatter' or 'skinnier' the easier or harder the game is set to"). It removes any need for a cents readout during the take, because *inside the bar* means *full points* with zero cognitive translation.
 

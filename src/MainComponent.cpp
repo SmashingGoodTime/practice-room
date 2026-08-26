@@ -25,6 +25,7 @@
 // working build with a checkbox that kills the pitch display.
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace pr
@@ -44,6 +45,11 @@ namespace
         exactly on the first note gives the singer no chance to hear where they
         are, and they miss the entry every time. */
     constexpr double kRetryLeadInSeconds = 1.25;
+
+    /** How long one end of the range finder listens before deciding. Long
+        enough to ride out a cracked attack, short enough that holding a note
+        does not become an endurance event. */
+    constexpr double kRangeCaptureSeconds = 2.5;
 
     /** How far the rewind button jumps back. Long enough to clear a phrase and
         get a run-up at it, short enough that pressing it twice is a normal
@@ -107,6 +113,12 @@ MainComponent::MainComponent (AudioEngine& p)
     : juce::AudioProcessorEditor (&p),
       engine (p)
 {
+    // FIRST, before a single child exists. Children inherit the editor's
+    // LookAndFeel, and so does every CallOutBox and PopupMenu launched with
+    // this component as their target — which is how the exercise menu and the
+    // how-to panel end up themed without either of them asking.
+    setLookAndFeel (&lookAndFeel);
+
     addAndMakeVisible (lane);
 
     // Both views exist at all times; only one is visible. Swapping visibility is
@@ -269,7 +281,13 @@ MainComponent::MainComponent (AudioEngine& p)
     //------------------------------------------------------- exercise how-to
     // A read-only multiline editor styled as a label. juce::Label is
     // single-line by contract; instructions are not one line.
-    howToText.setMultiLine (true, false);
+    //
+    // WORD WRAP ON. setMultiLine's second argument is shouldWordWrap and it was
+    // false, so the instructions were laid out as one enormous line per
+    // sentence and everything past the 430 px panel was simply not on screen.
+    // Between that and the ASCII decode in ExerciseLibrary, what the panel
+    // actually showed of a five-line instruction was its first half-sentence.
+    howToText.setMultiLine (true, true);
     howToText.setReadOnly (true);
     howToText.setInterceptsMouseClicks (false, false);
     howToText.setScrollbarsShown (false);
@@ -277,7 +295,22 @@ MainComponent::MainComponent (AudioEngine& p)
     howToText.setBorder ({ 0, 0, 0, 0 });
     howToText.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     howToText.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+
+    howToTitle.setJustificationType (juce::Justification::centredLeft);
+
+    howToSpeakButton.onClick = [this] { toggleSpokenHowTo(); };
+
+    // The button only exists where there is something to do the talking. A
+    // control that is present and permanently inert is a standing question
+    // about what you did wrong; describeBackend() puts the answer in the
+    // tooltip for the case where somebody expected it and it is not there.
+    howToSpeakButton.setVisible (ExerciseSpeech::isAvailable());
+    howToSpeakButton.setTooltip (ExerciseSpeech::describeBackend());
+
+    howToPanel.addAndMakeVisible (howToTitle);
+    howToPanel.addAndMakeVisible (howToDiagram);
     howToPanel.addAndMakeVisible (howToText);
+    howToPanel.addChildComponent (howToSpeakButton);
 
     // Push the remembered level in before anything can be heard.
     pushMonitorLevel();
@@ -424,9 +457,12 @@ MainComponent::MainComponent (AudioEngine& p)
         engine.getReferenceTone().strike (midi);
     };
 
-    titleLabel.setText ("Practice Room", juce::dontSendNotification);
+    titleLabel.setText ("Free play", juce::dontSendNotification);
     titleLabel.setJustificationType (juce::Justification::centredLeft);
     addAndMakeVisible (titleLabel);
+
+    headerStatus.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (headerStatus);
 
     noteCaption.setText ("Target", juce::dontSendNotification);
     noteCaption.setJustificationType (juce::Justification::centredRight);
@@ -450,6 +486,30 @@ MainComponent::MainComponent (AudioEngine& p)
     freeSingAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         engine.apvts, AudioEngine::pidFreeSing, freeSingToggle);
 
+    //------------------------------------------------------- student profiles
+    // Configured and added LAST of the children so it paints over every
+    // overlay: while the picker is up, nothing underneath is this student's
+    // business yet.
+    rangePrompt.setJustificationType (juce::Justification::centred);
+    rangePrompt.setMinimumHorizontalScale (1.0f);
+    rangePanel.addAndMakeVisible (rangePrompt);
+
+    studentPicker.onStudentChosen = [this] (const juce::String& name)
+    {
+        studentPicker.setVisible (false);
+        chooseStudent (name);
+    };
+
+    studentPicker.onSkip = [this]
+    {
+        studentPicker.setVisible (false);
+        footerLabel.setText ("No student selected - settings will not be "
+                               "remembered for anyone.",
+                             juce::dontSendNotification);
+    };
+
+    addChildComponent (studentPicker);
+
     theme->addChangeListener (this);
     applyTheme();
     suppressToleranceSync = false;   // from here on, a theme.json save is a deliberate act
@@ -459,8 +519,11 @@ MainComponent::MainComponent (AudioEngine& p)
     // the saved session should be allowed to leave the worker in voice mode
     // under a bassist.
     applyInstrument (settings->getInstrument());
+    updateHeaderStatus();      // applyInstrument bails on an unknown stored name
 
     syncParametersToLane();
+
+    applyNamingMode();
 
     engine.setGuiActive (true);
 
@@ -471,6 +534,15 @@ MainComponent::MainComponent (AudioEngine& p)
 
     setSize (960, 540);
 
+    // Who is singing? Asked BEFORE the first vblank so every value the profile
+    // carries lands before anything can be scored against stale numbers. A
+    // returning student is applied straight away; a fresh install meets the
+    // picker.
+    if (settings->getStudentName().isNotEmpty())
+        chooseStudent (settings->getStudentName());
+    else
+        showStudentPicker (true);
+
     // Constructed last, on purpose: everything it touches must already exist.
     vblank = juce::VBlankAttachment (this, [this] { onVBlank(); });
 }
@@ -479,11 +551,21 @@ MainComponent::~MainComponent()
 {
     vblank = {};                       // stop callbacks before anything is torn down
 
+    // Released here, not left to member order: every child holds a pointer to it
+    // and Component's destructor dereferences that pointer.
+    setLookAndFeel (nullptr);
+
     // The call-out does not own the panel it is showing, and the panel is about
     // to be destroyed. Closing it here rather than leaving it to member order
     // also cancels its modal state, which would otherwise outlive the window.
     levelsCallout.reset();
     howToCallout.reset();
+    rangeCallout.reset();
+    rangeStage = RangeStage::off;
+
+    // The profile is the student's, and this is the last natural boundary at
+    // which to write it.
+    persistStudent();
 
     // Stop the import worker HERE rather than leaving it to member destruction
     // order. Its callbacks touch importOverlay and footerLabel, which are
@@ -549,10 +631,16 @@ void MainComponent::applyTheme()
             pz->setValueNotifyingHost (pz->convertTo0to1 (t.tZeroCents));
     }
 
+    // The chrome's own colours are DERIVED from this palette at paint time, so
+    // the only thing a reload has to do is refresh the handful of JUCE colour
+    // ids that are read outside a draw call.
+    lookAndFeel.refreshColours();
+
     const auto textColour = t.text;
     const auto dimColour  = t.textDim;
 
     titleLabel.setColour  (juce::Label::textColourId, textColour);
+    headerStatus.setColour (juce::Label::textColourId, dimColour);
     noteCaption.setColour (juce::Label::textColourId, dimColour);
     footerLabel.setColour (juce::Label::textColourId, dimColour);
 
@@ -563,7 +651,20 @@ void MainComponent::applyTheme()
     inputLatencyCaption.setColour (juce::Label::textColourId, textColour);
     latencyHint.setColour          (juce::Label::textColourId, dimColour);
     howToText.setColour (juce::TextEditor::textColourId, textColour);
-    latencyDriverButton.setColour  (juce::TextButton::buttonColourId, t.panel);
+
+    // FROM THE TYPE SCALE. A TextEditor takes its font from the LookAndFeel and
+    // ours does not override getTextEditorFont, so this was rendering at JUCE's
+    // default while every other word in the window scaled with the theme — and
+    // the call-out sized itself off getTextHeight(), so the mismatch showed up
+    // as a panel with a hand's width of empty space under the text.
+    howToText.setFont (juce::Font (juce::FontOptions (t.uiFontPx)));
+    howToText.applyFontToAllText (juce::Font (juce::FontOptions (t.uiFontPx)));
+
+    howToTitle.setColour (juce::Label::textColourId, textColour);
+    howToTitle.setFont (juce::Font (juce::FontOptions (t.uiTitleFontPx)));
+    howToSpeakButton.setColour (juce::TextButton::buttonColourId, t.panel);
+    howToSpeakButton.setColour (juce::TextButton::textColourOffId, textColour);
+    howToDiagram.repaint();
     latencyDriverButton.setColour  (juce::TextButton::textColourOffId, dimColour);
 
     freeSingToggle.setColour (juce::ToggleButton::textColourId, textColour);
@@ -579,30 +680,39 @@ void MainComponent::applyTheme()
     noteSelector.setColour (juce::ComboBox::textColourId, textColour);
     noteSelector.setColour (juce::ComboBox::outlineColourId, t.gridLine);
 
-    // The two menu buttons are chrome, not controls, so they recede.
-    for (auto* button : { &levelsButton, &overflowButton })
+    // EVERY button, not just the ones with something special to say. Any button
+    // left out fell through to LookAndFeel_V4's own colour scheme — a grey the
+    // palette does not contain and no preset can move, which is why the library
+    // buttons sat at a different weight from the transport beside them.
+    for (auto* button : { &loadChartButton, &exerciseButton, &playButton,
+                          &restartButton, &rewindButton, &loopButton,
+                          &levelsButton, &recordButton, &listenButton,
+                          &reviewButton, &overflowButton, &latencyDriverButton })
     {
         button->setColour (juce::TextButton::buttonColourId, t.panel);
-        button->setColour (juce::TextButton::textColourOffId, dimColour);
+        button->setColour (juce::TextButton::textColourOffId, textColour);
+        button->setColour (juce::TextButton::textColourOnId, readableOn (t.targetBarActive));
     }
+
+    // RECEDING, NOT DISABLED. These four are chrome — you reach for them between
+    // takes, not during one — so they sit back from the library buttons. Full
+    // textDim is too far back now that every button also has a border: dim text
+    // inside a drawn outline is the same picture as the 45% wash this class
+    // paints a DISABLED control with, and "Levels" read as unavailable.
+    const auto mutedColour = textColour.interpolatedWith (dimColour, 0.6f);
+
+    for (auto* button : { &levelsButton, &overflowButton,
+                          &restartButton, &rewindButton })
+        button->setColour (juce::TextButton::textColourOffId, mutedColour);
 
     // Record is the only control here that writes a file while you are not
     // looking, so it is the only one that gets a colour of its own.
     recordButton.setColour (juce::TextButton::textColourOffId, t.traceOutOfTune);
-    recordButton.setColour (juce::TextButton::buttonColourId, t.panel);
 
     // Lit while a section is armed, so the one control that silently changes
     // what the transport does is never ambiguous about whether it is on.
     loopButton.setColour (juce::TextButton::buttonOnColourId, t.loopRegion);
-    loopButton.setColour (juce::TextButton::textColourOnId, t.background);
-    loopButton.setColour (juce::TextButton::buttonColourId, t.panel);
-    loopButton.setColour (juce::TextButton::textColourOffId, dimColour);
-
-    for (auto* button : { &restartButton, &rewindButton })
-    {
-        button->setColour (juce::TextButton::buttonColourId, t.panel);
-        button->setColour (juce::TextButton::textColourOffId, dimColour);
-    }
+    loopButton.setColour (juce::TextButton::textColourOnId, readableOn (t.loopRegion));
 
     importOverlay.applyTheme();
     reviewOverlay.applyTheme();
@@ -611,9 +721,18 @@ void MainComponent::applyTheme()
     transportBar.applyTheme();
     highway.applyTheme();
     lyricStrip.applyTheme();
+    studentPicker.applyTheme();
 
-    titleLabel.setFont  (juce::Font (juce::FontOptions ((float) juce::jmax (12, t.headerHeight - 14))));
-    footerLabel.setFont (juce::Font (juce::FontOptions ((float) juce::jmax (10, t.footerHeight - 12))));
+    rangePrompt.setColour (juce::Label::textColourId, textColour);
+
+    // FROM THE TYPE SCALE, NOT FROM THE BAND HEIGHT. Deriving the title's size
+    // by subtracting 14 from the header height meant the type changed size
+    // whenever the LAYOUT was nudged, which is backwards: the band exists to
+    // hold the type, so the type is the number that gets chosen.
+    titleLabel.setFont  (juce::Font (juce::FontOptions (t.uiTitleFontPx)));
+    headerStatus.setFont (juce::Font (juce::FontOptions (t.uiFontPx)));
+    footerLabel.setFont (juce::Font (juce::FontOptions (t.uiSmallFontPx)));
+    noteCaption.setFont (juce::Font (juce::FontOptions (t.uiFontPx)));
 
     resized();
     repaint();
@@ -644,7 +763,15 @@ bool MainComponent::usesTwoRows() const noexcept
     // One row is the normal case. The split only happens on a window too narrow
     // to hold the transport beside the library buttons — a clipped button is
     // unusable, and the singer would not find out until they reached for it.
-    return inChartMode() && getWidth() < kSingleRowMinWidth;
+    //
+    // SCALED BY THE TYPE, because the row's contents are. 790 was measured at
+    // 14 px; at Projection's 19 px the same controls need a third more width,
+    // and a fixed threshold would keep them on one row until they overlapped.
+    const auto& t = theme->get();
+    const auto minWidth = juce::roundToInt ((float) kSingleRowMinWidth
+                                              * juce::jmax (1.0f, t.uiFontPx / 14.0f));
+
+    return inChartMode() && getWidth() < minWidth;
 }
 
 int MainComponent::controlsBandHeight() const noexcept
@@ -660,8 +787,55 @@ void MainComponent::resized()
 
     auto bounds = getLocalBounds();
 
-    auto header = bounds.removeFromTop (t.headerHeight).reduced (10, 2);
-    titleLabel.setBounds (header);
+    // ONE SPACING UNIT, USED THROUGHOUT. `gap` separates two controls that
+    // belong together, `group` separates two that do not, and `edge` is the
+    // inset from the window. Before this they were 3, 4, 6, 8, 10 and 12 chosen
+    // one at a time, which is why nothing on the bar lined up with anything
+    // else on it.
+    const int gap   = t.uiSpacingPx;
+    const int group = t.uiSpacingPx * 3 / 2;
+    const int edge  = t.uiSpacingPx * 5 / 4;
+
+    // WIDTHS ARE MEASURED, NOT TABULATED.
+    //
+    // Every button here used to be a hand-picked pixel count that happened to
+    // fit its label at 14 px type. The moment the type scale moved — Projection
+    // is 19 px, High Contrast 16 — "Load chart..." became "Load cha..." and
+    // "Free Play" became "Free P...", silently, in the two presets that exist
+    // precisely because somebody could not read the small one.
+    //
+    // The tabulated number survives as a MINIMUM, which is what it was really
+    // for: "|<" measures 12 px and needs 30 so it can be hit.
+    const juce::Font uiFont { juce::FontOptions (t.uiFontPx) };
+
+    const auto widthFor = [&] (const juce::Button& b, int minimum)
+    {
+        return juce::jmax (minimum,
+                           juce::roundToInt (juce::GlyphArrangement::getStringWidth (
+                               uiFont, b.getButtonText())) + gap * 2);
+    };
+
+    // A toggle also has to pay for its tick box and the gap after it — the same
+    // geometry drawToggleButton lays out with.
+    const auto toggleWidthFor = [&] (const juce::Button& b, int minimum)
+    {
+        return juce::jmax (minimum,
+                           juce::roundToInt (juce::GlyphArrangement::getStringWidth (
+                               uiFont, b.getButtonText()))
+                             + juce::roundToInt (t.uiFontPx) + gap + gap / 2 + 6);
+    };
+
+    auto header = bounds.removeFromTop (t.headerHeight).reduced (edge, 2);
+
+    // The status takes only what it needs, so a long song title keeps the rest
+    // of the band instead of being ellipsised against a fixed split.
+    const auto statusWidth = juce::jlimit (
+        0, juce::jmax (0, header.getWidth() / 2),
+        juce::roundToInt (juce::GlyphArrangement::getStringWidth (
+            headerStatus.getFont(), headerStatus.getText())) + gap);
+
+    headerStatus.setBounds (header.removeFromRight (statusWidth));
+    titleLabel.setBounds (header.withTrimmedRight (gap));
 
     //-------------------------------------------------------------- row 1
     // Library at the left, overflow at the right, and — on a wide enough window
@@ -669,17 +843,17 @@ void MainComponent::resized()
     // is: the free-sing controls are hidden in chart mode rather than greyed,
     // because a permanently disabled control is a permanent question ("what am I
     // doing wrong?") about something that is not available at all.
-    auto row1 = bounds.removeFromTop (t.controlsHeight).reduced (10, 3);
+    auto row1 = bounds.removeFromTop (t.controlsHeight).reduced (edge, 3);
 
-    auto row2 = usesTwoRows() ? bounds.removeFromTop (t.controlsRow2Height).reduced (10, 3)
+    auto row2 = usesTwoRows() ? bounds.removeFromTop (t.controlsRow2Height).reduced (edge, 3)
                               : juce::Rectangle<int>();
 
-    loadChartButton.setBounds (row1.removeFromLeft (98));
-    row1.removeFromLeft (6);
-    exerciseButton.setBounds (row1.removeFromLeft (98));
+    loadChartButton.setBounds (row1.removeFromLeft (widthFor (loadChartButton, 98)));
+    row1.removeFromLeft (gap);
+    exerciseButton.setBounds (row1.removeFromLeft (widthFor (exerciseButton, 98)));
 
-    overflowButton.setBounds (row1.removeFromRight (34));
-    row1.removeFromRight (8);
+    overflowButton.setBounds (row1.removeFromRight (widthFor (overflowButton, 34)));
+    row1.removeFromRight (gap);
 
     if (inChartMode())
     {
@@ -688,49 +862,54 @@ void MainComponent::resized()
         auto& row = usesTwoRows() ? row2 : row1;
 
         if (! usesTwoRows())
-            row.removeFromLeft (12);
+            row.removeFromLeft (group);
 
-        restartButton.setBounds (row.removeFromLeft (30));
-        row.removeFromLeft (3);
+        // The transport is ONE object made of four buttons, so its members sit
+        // half a unit apart and the whole cluster is a unit from its neighbours.
+        const int tight = juce::jmax (2, gap / 2);
+
+        restartButton.setBounds (row.removeFromLeft (widthFor (restartButton, 30)));
+        row.removeFromLeft (tight);
 
         // 40, not the 30 that fits "|<". JUCE indents button text by ~7 px each
         // side, and "<<" is wider than "|<" — at 30 px it silently ellipsised to
         // "...", which is the same glyph as the overflow menu two feet away.
-        rewindButton.setBounds (row.removeFromLeft (40));
-        row.removeFromLeft (4);
-        playButton.setBounds (row.removeFromLeft (62));
-        row.removeFromLeft (4);
-        loopButton.setBounds (row.removeFromLeft (56));
+        rewindButton.setBounds (row.removeFromLeft (widthFor (rewindButton, 40)));
+        row.removeFromLeft (tight);
+        playButton.setBounds (row.removeFromLeft (widthFor (playButton, 62)));
+        row.removeFromLeft (gap);
+        loopButton.setBounds (row.removeFromLeft (widthFor (loopButton, 56)));
 
         if (levelsButton.isVisible())
         {
-            row.removeFromLeft (10);
-            levelsButton.setBounds (row.removeFromLeft (64));
+            row.removeFromLeft (group);
+            levelsButton.setBounds (row.removeFromLeft (widthFor (levelsButton, 64)));
         }
 
         // Take controls hug the right, so they stay in the same place whether or
         // not the Levels button is there.
-        reviewButton.setBounds (row.removeFromRight (62));
-        row.removeFromRight (4);
-        listenButton.setBounds (row.removeFromRight (58));
-        row.removeFromRight (4);
-        recordButton.setBounds (row.removeFromRight (44));
+        reviewButton.setBounds (row.removeFromRight (widthFor (reviewButton, 62)));
+        row.removeFromRight (tight);
+        listenButton.setBounds (row.removeFromRight (widthFor (listenButton, 58)));
+        row.removeFromRight (tight);
+        recordButton.setBounds (row.removeFromRight (widthFor (recordButton, 44)));
     }
     else
     {
-        freeSingToggle.setBounds (row1.removeFromRight (100));
-        row1.removeFromRight (8);
-        noteSelector.setBounds (row1.removeFromRight (86));
-        noteCaption.setBounds (row1.removeFromRight (50));
+        freeSingToggle.setBounds (row1.removeFromRight (toggleWidthFor (freeSingToggle, 100)));
+        row1.removeFromRight (gap);
+        noteSelector.setBounds (row1.removeFromRight (juce::jmax (86, juce::roundToInt (t.uiFontPx * 6.0f))));
+        noteCaption.setBounds (row1.removeFromRight (
+            juce::roundToInt (juce::GlyphArrangement::getStringWidth (uiFont, noteCaption.getText())) + gap));
 
         if (levelsButton.isVisible())
         {
-            row1.removeFromLeft (12);
-            levelsButton.setBounds (row1.removeFromLeft (64));
+            row1.removeFromLeft (group);
+            levelsButton.setBounds (row1.removeFromLeft (widthFor (levelsButton, 64)));
         }
     }
 
-    footerLabel.setBounds (bounds.removeFromBottom (t.footerHeight).reduced (10, 2));
+    footerLabel.setBounds (bounds.removeFromBottom (t.footerHeight).reduced (edge, 2));
 
     // The chart editor sits at the very bottom, below the lyrics: it is a tool
     // panel, and putting it between the highway and the words would separate the
@@ -798,7 +977,12 @@ void MainComponent::resized()
     // Belt and braces: the gutter names every row, and beside a keyboard that
     // would be a second column of note names an inch from the first. The
     // keyboard no longer appears in chart mode, so this is always on there.
+    //
+    // BOTH VIEWS, not just the highway. Free play is the only mode that shows
+    // the keyboard, and free play is drawn by the LANE — so the one place the
+    // duplication could actually happen was the one place that was not asking.
     highway.setGutterLabelsVisible (! keyboard.isVisible());
+    lane.setGutterLabelsVisible (! keyboard.isVisible());
 
     lane.setBounds (bounds);
     highway.setBounds (bounds);
@@ -811,6 +995,7 @@ void MainComponent::resized()
 
     importOverlay.setBounds (overlayArea);
     reviewOverlay.setBounds (overlayArea);
+    studentPicker.setBounds (getLocalBounds());
 }
 
 //==============================================================================
@@ -907,6 +1092,8 @@ void MainComponent::onVBlank()
         lastEstimateTime = s.timeSeconds;
         haveLastEstimate = true;
         newestSmoothedMidi = s.smoothedMidi;
+
+        updateRangeFinder (s.smoothedMidi, s.clarity, s.timeSeconds);
     }
 
     // The keyboard's marker is the TRUE pitch, straight off the newest estimate,
@@ -1055,6 +1242,24 @@ void MainComponent::onVBlank()
 }
 
 //==============================================================================
+void MainComponent::updateHeaderStatus()
+{
+    // Instrument first: it is the one that changes what the ANALYSIS does — the
+    // detector's search range, pitch versus onset, the scoring tolerances — so
+    // it is the one whose absence from the window was actually costing
+    // something. The student is context for whose numbers these are.
+    juce::String text = profile->name;
+
+    if (haveStudent && student.name.isNotEmpty())
+        text << "   \xc2\xb7   " << student.name;
+
+    if (text == headerStatus.getText())
+        return;
+
+    headerStatus.setText (text, juce::dontSendNotification);
+    resized();                 // the status sizes itself to its own text
+}
+
 void MainComponent::updateFooter()
 {
     const auto r = lane.getReadout();
@@ -1367,6 +1572,14 @@ void MainComponent::rewind()
 void MainComponent::showOverflowMenu()
 {
     juce::PopupMenu menu;
+    // EXPLICITLY. A PopupMenu does NOT inherit the LookAndFeel of the component
+    // it is anchored to: PopupMenu::MenuWindow asks findLookAndFeel(), which for
+    // a top-level menu returns only what PopupMenu::setLookAndFeel() was given,
+    // and falls back to the process default otherwise. Without this line every
+    // menu in the app — including the whole exercise library — was drawn by a
+    // stock LookAndFeel_V4 while the toolbar behind it was drawn by ours.
+    // (Submenus inherit from their parent window, so the top level is enough.)
+    menu.setLookAndFeel (&lookAndFeel);
 
     menu.addItem (1, "Add song...", ! importer.isBusy());
 
@@ -1380,6 +1593,26 @@ void MainComponent::showOverflowMenu()
     menu.addItem (3, "Latency...");
     menu.addItem (5, "Theme...");
     menu.addItem (4, "Edit theme file...");
+
+    // Per-student tools. The range finder is free-play only: mid-song it would
+    // be fighting a chart for the singer's attention and the detector's output.
+    menu.addSeparator();
+    menu.addItem (7, "Find my singing range...",
+                  ! inChartMode() && profile->pitched,
+                  rangeStage != RangeStage::off);
+
+    juce::PopupMenu naming;
+    naming.addItem (10, "Letter names  (C D E)",  true,
+                    settings->getNoteNamingMode() == (int) NoteNamingMode::letters);
+    naming.addItem (11, "Solfege  (do re mi)",   true,
+                    settings->getNoteNamingMode() == (int) NoteNamingMode::solfege);
+    naming.addItem (12, "Nashville numbers  (1 3 5)", true,
+                    settings->getNoteNamingMode() == (int) NoteNamingMode::nashville);
+    menu.addSubMenu ("Note names", naming);
+
+    menu.addSeparator();
+    menu.addItem (8, "Switch student...");
+    menu.addItem (9, "Show my take history", haveStudent);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (overflowButton),
                         [this] (int result)
@@ -1413,6 +1646,29 @@ void MainComponent::showOverflowMenu()
                             {
                                 showExerciseHowTo();
                             }
+                            else if (result == 7)
+                            {
+                                beginRangeFinder();
+                            }
+                            else if (result == 8)
+                            {
+                                showStudentPicker (false);
+                            }
+                            else if (result == 9)
+                            {
+                                StudentProfiles::directory().revealToUser();
+                            }
+                            else if (result >= 10 && result <= 12)
+                            {
+                                settings->setNoteNamingMode (result - 10);
+                                applyNamingMode();
+
+                                // The loaded exercise's syllables were baked at
+                                // generation time in the previous vocabulary.
+                                if (chartIsExercise
+                                    && belongsToCurrentInstrument (exerciseSpec.kind))
+                                    regenerateCurrentExercise();
+                            }
                         });
 }
 
@@ -1422,6 +1678,14 @@ void MainComponent::showThemeMenu()
     const auto active = theme->getPresetName();
 
     juce::PopupMenu menu;
+    // EXPLICITLY. A PopupMenu does NOT inherit the LookAndFeel of the component
+    // it is anchored to: PopupMenu::MenuWindow asks findLookAndFeel(), which for
+    // a top-level menu returns only what PopupMenu::setLookAndFeel() was given,
+    // and falls back to the process default otherwise. Without this line every
+    // menu in the app — including the whole exercise library — was drawn by a
+    // stock LookAndFeel_V4 while the toolbar behind it was drawn by ours.
+    // (Submenus inherit from their parent window, so the top level is enough.)
+    menu.setLookAndFeel (&lookAndFeel);
 
     for (int i = 0; i < names.size(); ++i)
         menu.addItem (i + 1, names[i], true, names[i] == active);
@@ -1574,6 +1838,10 @@ void MainComponent::pushLatencyOffsets()
     // interface, which do not change when you load a different chart.
     settings->setOutputLatencyMs (outMs);
     settings->setInputLatencyMs (inMs);
+
+    // ...and to the STUDENT, because a class sharing one machine means the
+    // next person's headphones are not these headphones.
+    persistStudent();
 }
 
 void MainComponent::fillLatencyFromDriver()
@@ -1629,22 +1897,41 @@ void MainComponent::applyInstrument (const juce::String& name)
     // Keep the remembered exercise root inside the instrument's menu range, so
     // the checkmark in the starting-note submenu always names a real item —
     // and so switching to bass does not offer C5 as a starting note for a
-    // scale written an octave below it.
+    // scale written an octave below it. The student's measured range narrows
+    // this further (see effectiveRootBounds) once one has been taken.
     settings->setExerciseRootMidi (
         juce::jlimit (profile->lowestRootMidi, profile->highestRootMidi,
                       settings->getExerciseRootMidi()));
+
+    updateHeaderStatus();
+    persistStudent();
 }
 
 //==============================================================================
 void MainComponent::showExerciseMenu()
 {
     const auto& prof = currentProfile();
-    const auto rootMidi = juce::jlimit (prof.lowestRootMidi, prof.highestRootMidi,
+
+    // THE MENU IS BOUNDED BY THE PERSON, NOT JUST THE INSTRUMENT. Until the
+    // student has run the range finder these are exactly the instrument's own
+    // menu — an unmeasured range must never constrain anything.
+    int menuLow = 0, menuHigh = 0;
+    effectiveRootBounds (menuLow, menuHigh);
+
+    const auto rootMidi = juce::jlimit (menuLow, menuHigh,
                                         settings->getExerciseRootMidi());
     const auto bpm      = settings->getExerciseBpm();
     const auto length   = settings->getExerciseLengthSeconds();
 
     juce::PopupMenu menu;
+    // EXPLICITLY. A PopupMenu does NOT inherit the LookAndFeel of the component
+    // it is anchored to: PopupMenu::MenuWindow asks findLookAndFeel(), which for
+    // a top-level menu returns only what PopupMenu::setLookAndFeel() was given,
+    // and falls back to the process default otherwise. Without this line every
+    // menu in the app — including the whole exercise library — was drawn by a
+    // stock LookAndFeel_V4 while the toolbar behind it was drawn by ours.
+    // (Submenus inherit from their parent window, so the top level is enough.)
+    menu.setLookAndFeel (&lookAndFeel);
 
     //-------------------------------------------------------------- instrument
     juce::PopupMenu instruments;
@@ -1677,7 +1964,8 @@ void MainComponent::showExerciseMenu()
         if (all[i].instrument != prof.id)
             continue;
 
-        menu.addItem (kExerciseIdBase + menuItem, all[i].name);
+        menu.addItem (kExerciseIdBase + menuItem,
+                       juce::String::fromUTF8 (all[i].name));
         exerciseKinds.push_back (all[i]);
         ++menuItem;
     }
@@ -1689,10 +1977,16 @@ void MainComponent::showExerciseMenu()
     {
         juce::PopupMenu roots;
 
-        for (int m = prof.lowestRootMidi; m <= prof.highestRootMidi; ++m)
+        for (int m = menuLow; m <= menuHigh; ++m)
             roots.addItem (kRootIdBase + m,
                            juce::MidiMessage::getMidiNoteName (m, true, true, kOctaveNumberForMiddleC),
                            true, m == rootMidi);
+
+        // Said where the choice is made, because the narrowing is otherwise
+        // invisible: a soprano and a bass should not see the same menu, and
+        // "why can I not pick C3" deserves an answer on the spot.
+        if (student.rangeKnown && haveStudent)
+            roots.addSectionHeader ("within your measured range");
 
         menu.addSubMenu ("Starting note", roots);
     }
@@ -1742,7 +2036,7 @@ void MainComponent::showExerciseMenu()
                             {
                                 loadExercise (ExerciseLibrary::makeDefaultSpec (
                                                   kind,
-                                                  settings->getExerciseRootMidi(),
+                                                  rootForGeneration (kind),
                                                   settings->getExerciseBpm(),
                                                   settings->getExerciseLengthSeconds()));
                             };
@@ -1782,6 +2076,7 @@ void MainComponent::showExerciseMenu()
                             if (result >= kTempoIdBase)
                             {
                                 settings->setExerciseBpm (result - kTempoIdBase);
+                                persistStudent();
 
                                 if (chartIsExercise && belongsToCurrentInstrument (exerciseSpec.kind))
                                     regenerate (exerciseSpec.kind);
@@ -1792,6 +2087,7 @@ void MainComponent::showExerciseMenu()
                             if (result >= kRootIdBase)
                             {
                                 settings->setExerciseRootMidi (result - kRootIdBase);
+                                persistStudent();
 
                                 if (chartIsExercise && belongsToCurrentInstrument (exerciseSpec.kind))
                                     regenerate (exerciseSpec.kind);
@@ -1814,7 +2110,60 @@ bool MainComponent::belongsToCurrentInstrument (ExerciseSpec::Kind kind) const
 //==============================================================================
 void MainComponent::layoutHowToPanel()
 {
-    howToText.setBounds (howToPanel.getLocalBounds().reduced (14));
+    const auto& t = theme->get();
+    const auto pad = t.uiSpacingPx * 2;
+
+    auto area = howToPanel.getLocalBounds().reduced (pad);
+
+    auto titleRow = area.removeFromTop (juce::roundToInt (t.uiTitleFontPx * 1.5f));
+
+    if (howToSpeakButton.isVisible())
+    {
+        const juce::Font uiFont { juce::FontOptions (t.uiFontPx) };
+
+        const auto w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (
+                           uiFont, howToSpeakButton.getButtonText())) + t.uiSpacingPx * 2;
+
+        howToSpeakButton.setBounds (titleRow.removeFromRight (w)
+                                            .withSizeKeepingCentre (w, juce::jmin (
+                                                titleRow.getHeight(),
+                                                juce::roundToInt (t.uiFontPx * 2.0f))));
+        titleRow.removeFromRight (t.uiSpacingPx);
+    }
+
+    howToTitle.setBounds (titleRow);
+    area.removeFromTop (t.uiSpacingPx);
+
+    if (const auto h = howToDiagram.preferredHeight (area.getWidth()); h > 0)
+    {
+        howToDiagram.setBounds (area.removeFromTop (h));
+        area.removeFromTop (t.uiSpacingPx * 2);
+    }
+    else
+    {
+        howToDiagram.setBounds ({});
+    }
+
+    howToText.setBounds (area);
+}
+
+void MainComponent::toggleSpokenHowTo()
+{
+    if (! chartIsExercise)
+        return;
+
+    if (speech.isSpeaking())
+    {
+        speech.stop();
+        howToSpeakButton.setButtonText ("Read aloud");
+        return;
+    }
+
+    // The DIAGRAM is not spoken and the close hint is not an instruction, so
+    // what gets read is exactly the prose — which is what toSpokenForm exists
+    // to prepare.
+    if (speech.speak (ExerciseLibrary::getHowTo (exerciseSpec.kind)))
+        howToSpeakButton.setButtonText ("Stop");
 }
 
 void MainComponent::showExerciseHowTo()
@@ -1826,25 +2175,89 @@ void MainComponent::showExerciseHowTo()
     const auto instrumentName = Instruments::nameOf (
         ExerciseLibrary::getDefinition (exerciseSpec.kind).instrument);
 
-    const auto text = juce::String (name) + "  (" + instrumentName + ")\n\n"
-                        + ExerciseLibrary::getHowTo (exerciseSpec.kind)
+    howToTitle.setText (name + "   \xc2\xb7   " + instrumentName,
+                        juce::dontSendNotification);
+
+    // THE PICTURE COMES FROM THE CHART THAT IS LOADED, not from the spec alone.
+    // They agree — installChart() built one from the other — and reading the
+    // chart means the diagram shows the exercise as GENERATED, at the root and
+    // tempo actually in force, rather than a re-derivation that could drift.
+    howToDiagram.setDiagram (chart != nullptr ? Diagrams::build (*chart, exerciseSpec)
+                                              : ExerciseDiagram {});
+
+    const auto text = ExerciseLibrary::getHowTo (exerciseSpec.kind)
                         + "\n\nClick anywhere to close.";
 
     howToText.setText (text, juce::dontSendNotification);
+    howToText.applyFontToAllText (juce::Font (juce::FontOptions (theme->get().uiFontPx)));
     howToLength = text.length();
 
-    // Sized from the text: ~52 characters wrap per line at 15 px in this
-    // width, plus a header line, two blank lines and the close hint.
-    constexpr int kPanelWidth  = 430;
-    const int textLines   = juce::jlimit (4, 20, howToLength / 50);
-    howToPanel.setSize (kPanelWidth, juce::jlimit (150, 480, 96 + textLines * 21));
+    howToSpeakButton.setButtonText ("Read aloud");
+
+    //--------------------------------------------------------------------------
+    // SIZED FROM THE TEXT, MEASURED INDEPENDENTLY OF THE PANEL.
+    //
+    // Two wrong ways were tried first, and both are worth naming because both
+    // look right until you check them:
+    //
+    //   1. A character count — 96 px of chrome plus 21 px per 50 characters.
+    //      A paragraph of short words wraps differently from one of long ones,
+    //      and with word wrap accidentally OFF (the other half of that bug) the
+    //      guess was never tested against anything at all.
+    //
+    //   2. TextEditor::getTextHeight(), which is CIRCULAR here. It returns
+    //      `textHolder->getHeight()`, and updateTextHolderSize sets that to
+    //      `max(textBottom, viewport->getHeight())` — never less than the box it
+    //      is in. Sizing the box from it means the box keeps whatever provisional
+    //      height it was given, which is exactly what a short instruction did:
+    //      the paradiddle's four lines sat in a panel with a hand's width of
+    //      nothing under them.
+    //
+    // TextLayout measures the same font and the same width with no component
+    // involved, so it cannot agree with itself by accident.
+    //--------------------------------------------------------------------------
+    const auto& t = theme->get();
+    const int panelWidth = 470;
+    const int pad = t.uiSpacingPx * 2;
+
+    const auto titleH   = juce::roundToInt (t.uiTitleFontPx * 1.5f) + t.uiSpacingPx;
+    const auto diagramH = howToDiagram.preferredHeight (panelWidth - pad * 2);
+
+    juce::AttributedString measured;
+    measured.setText (text);
+    measured.setFont (juce::Font (juce::FontOptions (t.uiFontPx)));
+    measured.setJustification (juce::Justification::topLeft);
+
+    juce::TextLayout layout;
+    layout.createLayout (measured, (float) (panelWidth - pad * 2));
+
+    const auto textH = juce::jmax (juce::roundToInt (t.uiFontPx * 3.0f),
+                                   (int) std::ceil (layout.getHeight()) + 6);
+
+    const auto total = pad * 2 + titleH
+                         + (diagramH > 0 ? diagramH + t.uiSpacingPx * 2 : 0)
+                         + textH;
+
+    howToPanel.setSize (panelWidth, juce::jlimit (160, 620, total));
 
     layoutHowToPanel();
     showCallout (howToPanel, exerciseButton, howToCallout);
 }
 
-void MainComponent::loadExercise (const ExerciseSpec& spec)
+void MainComponent::loadExercise (const ExerciseSpec& passedSpec)
 {
+    // The exercise is sung in the CLASS'S vocabulary, whatever the app default:
+    // Theory Foundations reads numbers first, so a Nashville-named warm-up and
+    // a Nashville-labelled highway must agree.
+    ExerciseSpec spec = passedSpec;
+
+    switch ((NoteNamingMode) settings->getNoteNamingMode())
+    {
+        case NoteNamingMode::nashville: spec.lyricNaming = ExerciseSpec::LyricNaming::nashville; break;
+        case NoteNamingMode::solfege:   spec.lyricNaming = ExerciseSpec::LyricNaming::solfege;   break;
+        case NoteNamingMode::letters:   spec.lyricNaming = ExerciseSpec::LyricNaming::letters;   break;
+    }
+
     juce::String error;
     auto generated = ExerciseLibrary::buildChart (spec, error);
 
@@ -1922,6 +2335,429 @@ void MainComponent::loadExercise (const ExerciseSpec& spec)
 }
 
 //==============================================================================
+// Students
+//==============================================================================
+void MainComponent::showStudentPicker (bool atLaunch)
+{
+    studentPicker.refresh();
+    studentPicker.select (haveStudent ? student.name
+                                      : settings->getStudentName());
+
+    studentPicker.setTitle (atLaunch ? "Who's practising?"
+                                     : "Switch student");
+
+    studentPicker.setVisible (true);
+    studentPicker.toFront (false);
+    resized();
+}
+
+void MainComponent::chooseStudent (const juce::String& name)
+{
+    if (! StudentProfiles::isValidName (name))
+        return;
+
+    // A NEW student starts from whatever the install currently holds, which is
+    // the least surprising default; an EXISTING profile replaces it.
+    const bool existed = StudentProfiles::load (name, student);
+
+    if (! existed)
+        student = StudentProfile();
+
+    student.name  = name;
+    haveStudent   = true;
+
+    settings->setStudentName (name);
+
+    applyStudentProfile();
+    persistStudent();
+    updateHeaderStatus();
+
+    footerLabel.setText (
+        existed ? juce::String ("Welcome back, ") + name
+                : juce::String ("New student: ") + name
+                    + " - use Overflow > Find my singing range to store your range",
+        juce::dontSendNotification);
+}
+
+void MainComponent::applyStudentProfile()
+{
+    if (! haveStudent)
+        return;
+
+    if (student.instrumentName.isNotEmpty())
+        applyInstrument (student.instrumentName);
+
+    // Zero / negative means "not stored" for every field below: a half-filled
+    // profile must apply what it knows and leave the rest alone.
+    if (student.rootMidi > 0)
+    {
+        int lo = 0, hi = 0;
+        effectiveRootBounds (lo, hi);
+        settings->setExerciseRootMidi (juce::jlimit (lo, hi, student.rootMidi));
+    }
+
+    if (student.bpm > 0)
+        settings->setExerciseBpm (student.bpm);
+
+    if (student.tFullCents > 0.0f && student.tZeroCents > student.tFullCents)
+    {
+        if (auto* pf = engine.apvts.getParameter (AudioEngine::pidTFullCents))
+            pf->setValueNotifyingHost (pf->convertTo0to1 (student.tFullCents));
+
+        if (auto* pz = engine.apvts.getParameter (AudioEngine::pidTZeroCents))
+            pz->setValueNotifyingHost (pz->convertTo0to1 (student.tZeroCents));
+    }
+
+    if (student.outputLatencyMs >= 0 && student.inputLatencyMs >= 0)
+    {
+        outputLatency.setValue ((double) student.outputLatencyMs,
+                                juce::dontSendNotification);
+        inputLatency.setValue ((double) student.inputLatencyMs,
+                               juce::dontSendNotification);
+        pushLatencyOffsets();
+    }
+}
+
+void MainComponent::persistStudent()
+{
+    if (! haveStudent)
+        return;
+
+    student.instrumentName = settings->getInstrument();
+
+    int lo = 0, hi = 0;
+    effectiveRootBounds (lo, hi);
+    student.rootMidi = juce::jlimit (lo, hi, settings->getExerciseRootMidi());
+    student.bpm      = settings->getExerciseBpm();
+
+    const auto readParam = [this] (const char* id, float fallback)
+    {
+        if (auto* raw = engine.apvts.getRawParameterValue (id))
+            return raw->load (std::memory_order_relaxed);
+        return fallback;
+    };
+
+    student.tFullCents = readParam (AudioEngine::pidTFullCents, student.tFullCents);
+    student.tZeroCents = readParam (AudioEngine::pidTZeroCents, student.tZeroCents);
+
+    student.outputLatencyMs = settings->getOutputLatencyMs();
+    student.inputLatencyMs  = settings->getInputLatencyMs();
+
+    StudentProfiles::save (student);
+}
+
+void MainComponent::effectiveRootBounds (int& lowest, int& highest) const
+{
+    lowest  = profile->lowestRootMidi;
+    highest = profile->highestRootMidi;
+
+    if (haveStudent && student.rangeKnown && profile->pitched)
+    {
+        lowest  = juce::jmax (lowest,  student.rangeLowMidi);
+        highest = juce::jmin (highest, student.rangeHighMidi);
+
+        // A measured range narrower than the instrument menu floor would invert
+        // the bounds; fall back to the instrument rather than to nonsense.
+        if (highest < lowest)
+        {
+            lowest  = profile->lowestRootMidi;
+            highest = profile->highestRootMidi;
+        }
+    }
+}
+
+int MainComponent::rootForGeneration (ExerciseSpec::Kind kind) const
+{
+    int lo = 0, hi = 0;
+    effectiveRootBounds (lo, hi);
+
+    auto root = juce::jlimit (lo, hi, settings->getExerciseRootMidi());
+
+    if (! (haveStudent && student.rangeKnown && profile->pitched))
+        return root;
+
+    //----------------------------------------------------- AUTO-TRANSPOSITION
+    // The remembered root is where the singer LAST started. Their measured
+    // range is the constraint that outranks it: shift the whole exercise (the
+    // generator moves everything relative to the root, never clipping single
+    // notes) until it fits inside low..high.
+    //
+    // The top end wins any conflict: strain lives at the top of a voice, and
+    // an exercise that fits at the bottom but clips at the top teaches
+    // pushing. Bounded iterations so an impossibly narrow range cannot spin.
+    constexpr int kMaxShifts = 30;
+
+    for (int attempt = 0; attempt < kMaxShifts; ++attempt)
+    {
+        auto spec = ExerciseLibrary::makeDefaultSpec (
+                        kind, root,
+                        settings->getExerciseBpm(),
+                        settings->getExerciseLengthSeconds());
+
+        spec.rootMidi = root;
+
+        int low = 0, high = 0;
+        ExerciseLibrary::getMidiRange (spec, low, high);
+
+        if (high > student.rangeHighMidi) { --root; continue; }
+        if (low  < student.rangeLowMidi)  { break; }   // fitting high already won
+
+        return root;
+    }
+
+    return juce::jlimit (profile->lowestRootMidi, profile->highestRootMidi, root);
+}
+
+void MainComponent::applyNamingMode()
+{
+    // Degrees need something to be degree-OF. An exercise answers to its own
+    // root; a loaded song answers to the key its chart declares (C when it
+    // does not say — see Chart::getKeyRootPitchClass).
+    const auto keyPc = chartIsExercise
+                         ? ((exerciseSpec.rootMidi % 12) + 12) % 12
+                         : (inChartMode() ? chart->getKeyRootPitchClass() : 0);
+
+    highway.setNamingMode ((NoteNamingMode) settings->getNoteNamingMode(), keyPc);
+}
+
+void MainComponent::regenerateCurrentExercise()
+{
+    if (! chartIsExercise || ! belongsToCurrentInstrument (exerciseSpec.kind))
+        return;
+
+    loadExercise (ExerciseLibrary::makeDefaultSpec (
+                      exerciseSpec.kind,
+                      rootForGeneration (exerciseSpec.kind),
+                      settings->getExerciseBpm(),
+                      settings->getExerciseLengthSeconds()));
+}
+
+//==============================================================================
+// Range finder
+//==============================================================================
+void MainComponent::beginRangeFinder()
+{
+    if (inChartMode() || ! profile->pitched)
+        return;
+
+    // Asked up FRONT, not after ten seconds of singing into a void: the range
+    // is stored with a student's profile, and discovering that at the end of
+    // the flow throws away everything the singer just did.
+    if (! haveStudent)
+    {
+        footerLabel.setText (juce::String::fromUTF8 (
+                                 "Pick a student first (Overflow > Switch student) — "
+                                 "the range is stored with their profile."),
+                             juce::dontSendNotification);
+        return;
+    }
+
+    rangeSamples.clear();
+    rangeStage = RangeStage::waitingLow;
+    rangeCaptureStart = 0.0;
+    lastRangePromptStep = -1;
+
+    // Widen the clarity gate for the duration (see rangeClarityFloor). The
+    // finder is the one place a sub-threshold frame is still information:
+    // the median over the whole capture exists precisely to outvote it.
+    rangeClarityFloor = std::max (0.55f, theme->get().clarityThreshold - 0.25f);
+    engine.setClarityThreshold (rangeClarityFloor);
+
+    rangePrompt.setText ("Sing your LOWEST comfortable note and hold it for "
+                         "about three seconds...",
+                         juce::dontSendNotification);
+
+    rangePanel.setSize (340, 84);
+    layoutRangePanel();
+
+    showCallout (rangePanel, overflowButton, rangeCallout);
+}
+
+void MainComponent::cancelRangeFinder()
+{
+    const bool wasActive = rangeStage != RangeStage::off;
+
+    rangeStage = RangeStage::off;
+    rangeSamples.clear();
+
+    // Put the gate back exactly as the theme set it. Runs even when the stage
+    // already read off (idempotent), so every exit path — dismissal, cancel,
+    // completion — converges on the same restored state.
+    if (wasActive)
+        engine.setClarityThreshold (theme->get().clarityThreshold);
+
+    if (rangeCallout != nullptr)
+        rangeCallout->dismiss();
+}
+
+void MainComponent::layoutRangePanel()
+{
+    rangePrompt.setBounds (rangePanel.getLocalBounds().reduced (10));
+}
+
+int MainComponent::capturedMedianMidi() const
+{
+    if (rangeSamples.empty())
+        return -1;
+
+    auto sorted = rangeSamples;
+    std::sort (sorted.begin(), sorted.end());
+
+    // Median, not mean: one cracked note in the middle of a held tone is noise
+    // to be discarded, not data to be averaged into the answer.
+    const auto n = sorted.size();
+    return juce::roundToInt (n % 2 == 1 ? sorted[n / 2]
+                                        : (sorted[n / 2 - 1] + sorted[n / 2]) * 0.5f);
+}
+
+void MainComponent::updateRangeFinder (float smoothedMidi, float clarity,
+                                       double streamTime)
+{
+    if (rangeStage == RangeStage::off)
+        return;
+
+    // The call-out IS the flow: closing it cancels the capture.
+    if (rangeCallout == nullptr)
+    {
+        cancelRangeFinder();
+        return;
+    }
+
+    // The gate decides what is pitch; while the finder is up it has been
+    // deliberately widened (see beginRangeFinder), so test against ITS floor,
+    // not the theme's. Below even that, the estimate is not pitch, it is rumour.
+    if (std::isnan (smoothedMidi) || clarity < rangeClarityFloor)
+        return;
+
+    switch (rangeStage)
+    {
+        case RangeStage::off:
+        case RangeStage::waitingLow:
+        case RangeStage::waitingHigh:
+        {
+            rangeSamples.clear();
+            rangeCaptureStart = streamTime;
+            rangeSamples.push_back (smoothedMidi);
+            lastRangePromptStep = -1;
+            rangeStage = rangeStage == RangeStage::waitingLow
+                               ? RangeStage::capturingLow
+                               : RangeStage::capturingHigh;
+
+            // Say so IMMEDIATELY. Silence between "sing your lowest" and the
+            // prompt flipping to the high note reads exactly like a finder
+            // that is not listening at all.
+            rangePrompt.setText ("Listening... hold it there",
+                                 juce::dontSendNotification);
+            break;
+        }
+
+        case RangeStage::capturingLow:
+        case RangeStage::capturingHigh:
+        {
+            rangeSamples.push_back (smoothedMidi);
+
+            if (streamTime - rangeCaptureStart < kRangeCaptureSeconds)
+            {
+                // Countdown at half-second granularity — string building at
+                // the 125 Hz estimate rate would be allocation churn for no
+                // extra information.
+                const auto remaining =
+                    kRangeCaptureSeconds - (streamTime - rangeCaptureStart);
+                const auto step = (int) std::ceil (remaining * 2.0);
+
+                if (step > 0 && step != lastRangePromptStep)
+                {
+                    lastRangePromptStep = step;
+
+                    rangePrompt.setText (
+                        juce::String (rangeStage == RangeStage::capturingLow
+                                          ? juce::String::fromUTF8 ("Low note — hold it... ")
+                                          : juce::String::fromUTF8 ("High note — hold it... "))
+                          + juce::String (step * 0.5, 1) + "s",
+                        juce::dontSendNotification);
+                }
+
+                break;
+            }
+
+            const auto captured = capturedMedianMidi();
+            rangeSamples.clear();
+
+            if (rangeStage == RangeStage::capturingLow)
+            {
+                if (haveStudent)
+                    student.rangeLowMidi = captured;
+
+                rangeStage = RangeStage::waitingHigh;
+                rangePrompt.setText ("Now your HIGHEST comfortable note...",
+                                     juce::dontSendNotification);
+
+                // Strike what was heard back once: instant confirmation that
+                // the app caught the note the singer thinks they sang.
+                engine.getReferenceTone().strike (captured);
+            }
+            else
+            {
+                if (! haveStudent)
+                {
+                    cancelRangeFinder();
+                    footerLabel.setText ("Pick a student first (Overflow > "
+                                           "Switch student).",
+                                         juce::dontSendNotification);
+                    break;
+                }
+
+                student.rangeHighMidi = captured;
+
+                if (student.rangeHighMidi < student.rangeLowMidi + 3)
+                {
+                    // A "range" of two semitones is a measurement failure, not
+                    // a discovery about the singer. Start over rather than
+                    // storing it.
+                    student.rangeKnown = false;
+                    persistStudent();
+
+                    rangeStage = RangeStage::waitingLow;
+                    rangePrompt.setText ("That was too quick to measure. Sing "
+                                           "your LOWEST note and hold...",
+                                         juce::dontSendNotification);
+                    break;
+                }
+
+                student.rangeKnown = true;
+                persistStudent();
+
+                // The new bounds take effect immediately: pull the remembered
+                // root inside them and rebuild the current exercise if there
+                // is one, so the very next warm-up is already transposed.
+                {
+                    int lo = 0, hi = 0;
+                    effectiveRootBounds (lo, hi);
+                    settings->setExerciseRootMidi (
+                        juce::jlimit (lo, hi, settings->getExerciseRootMidi()));
+                }
+
+                regenerateCurrentExercise();
+
+                cancelRangeFinder();
+
+                footerLabel.setText (
+                    "Range saved: "
+                      + juce::MidiMessage::getMidiNoteName (student.rangeLowMidi,
+                                                            true, true, kOctaveNumberForMiddleC)
+                      + " to "
+                      + juce::MidiMessage::getMidiNoteName (student.rangeHighMidi,
+                                                            true, true, kOctaveNumberForMiddleC)
+                      + ". Exercises will now fit it.",
+                    juce::dontSendNotification);
+            }
+
+            break;
+        }
+    }
+}
+
+//==============================================================================
 // Loading
 //==============================================================================
 void MainComponent::openAudioChooser()
@@ -1953,14 +2789,26 @@ void MainComponent::beginImport (const juce::File& audioFile)
     juce::String error;
 
     // The chart to build follows the SELECTED INSTRUMENT: a bassist adding a
-    // song gets the bass line, not the vocal melody. Guitar and piano have no
-    // isolatable part in the current model set, so they chart the melody and
-    // the footer says so when their import lands.
+    // song gets the bass line, not the vocal melody.
+    //
+    // GUITAR AND PIANO NOW HAVE PARTS TOO. They did not when this was written,
+    // because torchaudio's bundled HDemucs is the four-source model and neither
+    // instrument comes out of it — they are both inside "other". The six-source
+    // checkpoint htdemucs_6s does separate them, and it is in the registry of
+    // the audio-separator already installed in .venv-separate, so the pipeline
+    // reaches it with no new dependency. See practicechart.separate.
+    //
+    // What they get is a SINGLE LINE, not chords: the chart format has no
+    // simultaneous notes. The chart carries a MONOPHONIC_REDUCTION warning
+    // saying so, and the app surfaces it like any other chart warning.
+    //
     // juce::String, NOT auto: the ternary would deduce const char*, and the
     // "voice" test below would then compare POINTERS rather than text. It
     // happens to work while the compiler pools identical literals, which is
     // exactly the kind of accident that survives every test and breaks later.
     const juce::String part = profile->id == InstrumentId::bass   ? "bass"
+                            : profile->id == InstrumentId::guitar ? "guitar"
+                            : profile->id == InstrumentId::piano  ? "piano"
                             : profile->id == InstrumentId::drums  ? "drums"
                                                                   : "voice";
 
@@ -2103,9 +2951,28 @@ void MainComponent::loadChart (const juce::File& file)
     else if (refError.isNotEmpty())
         summary << "   |   " << refError;
 
+    // THE MESSAGE, NOT THE CODE. Every warning carries prose written to be read
+    // — "This is a RHYTHM chart built from the drum stem: every note is a HIT
+    // on one lane" — and the footer was showing RHYTHM_ONLY_CHART instead, which
+    // tells a drummer nothing they could act on. The code stays in the file for
+    // anything matching on it; the person gets the sentence.
+    //
+    // First sentence only: the footer is one line, and these messages run to a
+    // paragraph. The rest is in the chart if it is ever wanted.
     if (! chart->getWarnings().empty())
-        summary << "   |   " << chart->getWarnings().size() << " chart warning(s): "
-                << chart->getWarnings().front().code;
+    {
+        const auto& first = chart->getWarnings().front();
+
+        auto text = first.message.isNotEmpty() ? first.message : first.code;
+
+        if (const auto stop = text.indexOfChar ('.'); stop > 0 && stop + 1 < text.length())
+            text = text.substring (0, stop + 1);
+
+        summary << "   |   " << text;
+
+        if (chart->getWarnings().size() > 1)
+            summary << " (+" << (int) chart->getWarnings().size() - 1 << " more)";
+    }
 
     // The strip spans whichever is LONGER. A backing track that outruns the last
     // note is normal — outros exist — and a strip that stopped at the chart's
@@ -2134,6 +3001,10 @@ juce::String MainComponent::installChart (std::unique_ptr<Chart> newChart)
     engine.getBackingPlayer().unload();
 
     chart = std::move (newChart);
+
+    // Degree naming needs the key of whatever is on screen; this is the one
+    // choke point every loader passes through.
+    applyNamingMode();
 
     // The detector's Hz -> MIDI conversion must use the chart's own A4
     // reference, or a song analysed off concert pitch reads with a constant
@@ -2255,7 +3126,7 @@ void MainComponent::unloadChart()
     engine.setChartTargetMidi (-1.0f);
     engine.setChartTuningHz (440.0f);
 
-    titleLabel.setText ("Practice Room", juce::dontSendNotification);
+    titleLabel.setText ("Free play", juce::dontSendNotification);
     resized();
     repaint();
 }
@@ -2329,11 +3200,24 @@ void MainComponent::showReview()
     // first moment the summary exists — and a take on disk whose sidecar says
     // how it went is what makes a takes folder browsable later.
     if (loadedTakeFile.existsAsFile())
+    {
         TakeRecorder::writeSidecar (loadedTakeFile,
                                     engine.getTakeRecorder().getStartChartSeconds(),
                                     chart->getSongId(), chart->getTitle(),
                                     summary.percentInTune, summary.meanCents,
                                     summary.headline());
+
+        // And into the student's own history, which is the cross-song answer
+        // to "how is this going" — the takes folder next to each song only
+        // ever answers "what happened in THIS song".
+        if (haveStudent)
+            StudentProfiles::appendHistory (student.name,
+                                            juce::Time::getCurrentTime().toISO8601 (true),
+                                            chart->getSongId(), chart->getTitle(),
+                                            summary.percentInTune, summary.meanCents,
+                                            summary.headline(),
+                                            loadedTakeFile);
+    }
 
     resized();
 }
@@ -2352,7 +3236,10 @@ juce::File MainComponent::getTakesDirectory() const
     const auto songDirectory = inChartMode() ? chart->getBaseDirectory() : juce::File();
     const auto songId = inChartMode() ? chart->getSongId() : juce::String();
 
-    return settings->getTakesDirectory (songDirectory, songId);
+    // Keyed to the student: a shared machine's takes folder must answer "what
+    // did JORDAN sing", not only "what did this class sing".
+    return settings->getTakesDirectory (songDirectory, songId,
+                                        haveStudent ? student.name : juce::String());
 }
 
 void MainComponent::toggleRecording()

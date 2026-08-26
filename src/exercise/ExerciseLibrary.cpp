@@ -1,5 +1,7 @@
 #include "ExerciseLibrary.h"
 
+#include "../ui/NoteNaming.h"     // nashvilleNumber() for the third lyric naming
+
 #include <algorithm>
 #include <cmath>
 
@@ -29,9 +31,6 @@ namespace
         exam, and two tables for the same note would be noise. */
     const char* const kSolfege[12] =
         { "do", "di", "re", "me", "mi", "fa", "fi", "sol", "le", "la", "te", "ti" };
-
-    const char* const kNoteNames[12] =
-        { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 }
 
 //==============================================================================
@@ -48,12 +47,11 @@ juce::String ExerciseLibrary::solfegeFor (int semitoneOffset)
 
 juce::String ExerciseLibrary::noteNameFor (int midi)
 {
-    // Matches the highway's own grid labels (NoteHighwayComponent::midiName), so
-    // the syllable in the lyric strip and the label on the line the note sits on
-    // always read the same. NOTE: the Target-note dropdown uses Ableton's
-    // convention instead (middle C = C3), so it will read one octave lower.
-    const auto wrapped = ((midi % 12) + 12) % 12;
-    return juce::String (kNoteNames[wrapped]) + juce::String (midi / 12 - 1);
+    // ONE convention, app-wide (see NoteNaming.h): middle C is C3, matching
+    // Ableton and the highway's own grid labels, so the syllable in the lyric
+    // strip, the label on the line the note sits on and the exercise title all
+    // read the same octave.
+    return midiNoteName (midi);
 }
 
 juce::String ExerciseLibrary::intervalName (int semitones)
@@ -195,6 +193,27 @@ std::vector<ExerciseLibrary::Definition> ExerciseLibrary::getAll()
           "notes. The gaps between the notes matter as much as the notes — if "
           "it blurs, mute harder.", 4, 0, 96 },
 
+        { ExerciseSpec::Kind::boogieRiff,       InstrumentId::guitar,
+          "Boogie riff (root-5th-6th-b7th)",
+          "The shuffle figure behind a century of blues and rock and roll. "
+          "Trains the pinky reaching the 6th and b7th cleanly while the index "
+          "holds the root — the stretch every shuffle lives on.",
+          "Keep the root barred with finger 1; fingers 3 and 4 reach the 6th "
+          "and b7th. Root-fifth-sixth-b7th-sixth-fifth in even eighths, all "
+          "down-strokes or alternate — but pick EVERY note; no sweeping. If "
+          "the top two fretted notes buzz, roll the fingertip slightly.",
+          4, 0, 100 },
+
+        { ExerciseSpec::Kind::guitarArpeggio,   InstrumentId::guitar,
+          "Major arpeggio (1-3-5-8)",
+          "One chord picked apart note by note, climbing a tone each pass. "
+          "Trains hearing the chord shape under your fingers instead of "
+          "memorising a scale run.",
+          "Play do-mi-sol-do up and back down, one note per click, letting "
+          "each ring its full length. Hold the shape — fingers stay over "
+          "their frets even when not sounding. Each repeat moves up one "
+          "tone; stop before the stretch hurts.", 4, 2, 80 },
+
         //------------------------------------------------------------ bass
         { ExerciseSpec::Kind::bassOctaveRiff,   InstrumentId::bass,
           "Octave riff (root-octave-fifth)",
@@ -213,6 +232,26 @@ std::vector<ExerciseLibrary::Definition> ExerciseLibrary::getAll()
           "than another, no rush into the bar line — the pulse IS the exercise. "
           "Each repeat starts a fourth higher, so listen for the leap landing "
           "exactly on beat one.", 4, 5, 80 },
+
+        { ExerciseSpec::Kind::rootFifthBass,    InstrumentId::bass,
+          "Root-fifth alternation",
+          "Two notes per bar, root then fifth, the figure underneath country, "
+          "rock and polka alike. Trains the silent jump between the two shapes "
+          "without looking.",
+          "Root-root-fifth-fifth in even quarters — two beats on the root, two "
+          "on the fifth, no fill in between. The move between the shapes must "
+          "be invisible: lift and land DURING the ringing note, not after it. "
+          "Each repeat starts a fourth higher.", 4, 5, 92 },
+
+        { ExerciseSpec::Kind::bassDescendingLine, InstrumentId::bass,
+          "Descending line (8-b7-6-5)",
+          "The falling tetrachord that ends half of all songs, walked down "
+          "from the octave to the fifth. Descending lines drift sharp exactly "
+          "where ascending ones drift flat — this is where you find out.",
+          "Start on the octave, then four even quarters walking DOWN: octave, "
+          "flat seventh, sixth, fifth. Aim each note a hair low on purpose; "
+          "descending bass lines die by landing sharp. Keep every note the "
+          "same length — no note longer just because it felt good.", 4, 0, 84 },
 
         //------------------------------------------------------------ piano
         { ExerciseSpec::Kind::albertiFigure,    InstrumentId::piano,
@@ -233,6 +272,25 @@ std::vector<ExerciseLibrary::Definition> ExerciseLibrary::getAll()
           "repeat. Standard fingering: tuck the thumb under smoothly rather than "
           "jerking the hand. Hands separately first if it stumbles, then "
           "together.", 1, 2, 60 },
+
+        { ExerciseSpec::Kind::fiveFingerRun,    InstrumentId::piano,
+          "Five-finger run (1-2-3-4-5)",
+          "Up and back down inside one hand position. The first thing any "
+          "method book teaches, and still the cleanest test of even fingers — "
+          "the 4th and 5th are always the weak ones.",
+          "Fingers 1-2-3-4-5 up, 4-3-2-1 coming back, one note per click. "
+          "Keep the wrist level and the hand still — only the fingers move. "
+          "Listen for the ring finger: if any note sounds weaker, it is "
+          "almost always that one. Each repeat sits a tone higher.", 4, 2, 72 },
+
+        { ExerciseSpec::Kind::pianoArpeggio,    InstrumentId::piano,
+          "Two-octave arpeggio (1-3-5-8-10-12)",
+          "One chord stretched across two octaves and back. Trains the thumb "
+          "crossing under at speed and an even tone from bottom to top.",
+          "Bottom to top and straight back down in even eighths: root-third-"
+          "fifth-octave-tenth-twelfth. Cross the thumb UNDER early and quietly "
+          "— a lumpy arpeggio is almost always a loud thumb crossing. No pedal; "
+          "let the fingering connect the notes.", 4, 0, 76 },
 
         //------------------------------------------------------------ drums
         { ExerciseSpec::Kind::singleStrokeRoll, InstrumentId::drums,
@@ -272,7 +330,26 @@ std::vector<ExerciseLibrary::Definition> ExerciseLibrary::getAll()
           "Count out loud: \"1 & 2 & 3 & 4 &\". Kick on 1 and 3, snare on 2 and "
           "4, hi-hat on every '&'. One microphone hears one line, so play it as "
           "a LINE — kick where K shows, snare where S shows, hat where H shows. "
-          "Scored purely on when each hit lands.", 4, 0, 90 }
+          "Scored purely on when each hit lands.", 4, 0, 90 },
+
+        { ExerciseSpec::Kind::tripletRoll,      InstrumentId::drums,
+          "Triplets (R L R L)",
+          "Single strokes in threes instead of pairs. The shuffle foundation — "
+          "and the honest test of whether your hands are even, because nothing "
+          "exposes a lazy left hand like a triplet.",
+          "Twelve equal hits per bar, three per click: R L R L R L all the way "
+          "round. Say \"trip-a-let\" out loud as you play; if the syllables stop "
+          "being even, the hands have stopped too. Same height, same volume, "
+          "every stroke.", 4, 0, 70 },
+
+        { ExerciseSpec::Kind::funkBeat,         InstrumentId::drums,
+          "Funk beat (displaced kick)",
+          "The sixteenth-note groove with the kick pushed off beat three. Trains "
+          "landing syncopated kicks BETWEEN the hats without rushing them.",
+          "Sixteenth-note hats throughout, snare on 2 and 4, but the second "
+          "kick lands on the 'a' of 3 — the late one. Count \"1 e & a\" and put "
+          "the displaced kick exactly on 'a', not a hair early. Ghost the hat "
+          "lighter than the kick and snare; only the timing is scored.", 4, 0, 96 }
     };
 }
 
@@ -285,19 +362,31 @@ ExerciseLibrary::Definition ExerciseLibrary::getDefinition (ExerciseSpec::Kind k
     return getAll().front();
 }
 
+/*  fromUTF8, NOT the const char* constructor.
+
+    juce::String(const char*) reads its input as CharPointer_ASCII, and asserts
+    in a debug build on any byte above 127 — in Release it silently mangles.
+    The prose in this file is full of em dashes (0xE2 0x80 0x94), so every
+    instruction the app showed was cut off at the first one: "light and
+    connected â" and then nothing, which is the whole reason the how-to panel
+    looked truncated.
+
+    Fixed HERE, in the three accessors, rather than by flattening the dashes to
+    hyphens in the table: the next person to type a proper dash into a new
+    exercise should not have to know this.  */
 juce::String ExerciseLibrary::getName (ExerciseSpec::Kind kind)
 {
-    return getDefinition (kind).name;
+    return juce::String::fromUTF8 (getDefinition (kind).name);
 }
 
 juce::String ExerciseLibrary::getPurpose (ExerciseSpec::Kind kind)
 {
-    return getDefinition (kind).purpose;
+    return juce::String::fromUTF8 (getDefinition (kind).purpose);
 }
 
 juce::String ExerciseLibrary::getHowTo (ExerciseSpec::Kind kind)
 {
-    return getDefinition (kind).howTo;
+    return juce::String::fromUTF8 (getDefinition (kind).howTo);
 }
 
 //==============================================================================
@@ -673,6 +762,36 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
             break;
         }
 
+        case ExerciseSpec::Kind::boogieRiff:
+        {
+            // Root-fifth-sixth-b7th-sixth-fifth in eighths — the one-bar
+            // shuffle cell, with the rests that keep it a riff rather than
+            // a scale.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Shuffle " + juce::String (r + 1));
+                addNotes ({ 0, 7 * sign, 9 * sign, 10 * sign, 9 * sign, 7 * sign },
+                          0.5, transposeFor (r), phrase);
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::guitarArpeggio:
+        {
+            // One chord picked apart, up and back down; the tone-per-repeat
+            // climb moves the whole shape the way it is practised on the
+            // fretboard.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Arpeggio " + juce::String (r + 1));
+                addNotes ({ 0, 4 * sign, 7 * sign, 12 * sign,
+                            7 * sign, 4 * sign, 0 }, 1.0, transposeFor (r), phrase);
+                addRest (1.0);
+            }
+            break;
+        }
+
         case ExerciseSpec::Kind::bassOctaveRiff:
         {
             for (int r = 0; r < repeats; ++r)
@@ -700,6 +819,37 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
                 addNotes ({ 0, 4 * sign, 7 * sign, 9 * sign }, 1.0, transposeFor (r),
                           phrase);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::rootFifthBass:
+        {
+            // Two beats of root, two of fifth — the alternation that carries
+            // a whole song on two shapes. The fifth-up transposition walks
+            // the figure around the cycle like the walking bass does.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+                addNotes ({ 0, 0, 7 * sign, 7 * sign }, 1.0, transposeFor (r),
+                          phrase);
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::bassDescendingLine:
+        {
+            // The falling tetrachord: octave, b7, 6, 5. Voiced from the
+            // UPPER octave so the whole figure sits above the root and
+            // stays inside the instrument's range at any starting note.
+            // Held on one pitch — the exercise is the descent itself.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+                addNotes ({ 12 * sign, 10 * sign, 9 * sign, 7 * sign }, 1.0,
+                          transposeFor (r), phrase);
+                addRest (1.0);
             }
             break;
         }
@@ -735,6 +885,41 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 addNotes (down, 1.0, transposeFor (r),
                           beginPhrase ("Descending" + suffix));
                 addRest (2.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::fiveFingerRun:
+        {
+            // 1-2-3-4-5 and straight back, one hand position; the
+            // tone-per-repeat climb is how the five-finger drill is taken
+            // round the keys.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto suffix = repeats > 1 ? " " + juce::String (r + 1) : juce::String();
+
+                addNotes ({ 0, 2 * sign, 4 * sign, 5 * sign, 7 * sign }, 1.0,
+                          transposeFor (r), beginPhrase ("Up" + suffix));
+                addNotes ({ 5 * sign, 4 * sign, 2 * sign, 0 }, 1.0,
+                          transposeFor (r), beginPhrase ("Down" + suffix));
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::pianoArpeggio:
+        {
+            // Two octaves of the major triad in even eighths — the thumb
+            // crossing under twice per pass. Held on one pitch: the work is
+            // the crossing, not the key.
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Arpeggio " + juce::String (r + 1));
+                addNotes ({ 0, 4 * sign, 7 * sign, 12 * sign,
+                            16 * sign, 19 * sign, 16 * sign, 12 * sign,
+                            7 * sign, 4 * sign, 0 }, 0.5, transposeFor (r),
+                          phrase);
+                addRest (1.0);
             }
             break;
         }
@@ -856,6 +1041,72 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
             }
             break;
         }
+
+        case ExerciseSpec::Kind::tripletRoll:
+        {
+            static const char* const rl[] = { "R", "L" };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+
+                // Twelve triplet eighths fill one 4/4 bar exactly; each hit
+                // is a third of a beat and the sticking alternates every
+                // stroke, so the hands switch on the click each time.
+                for (int i = 0; i < 12; ++i)
+                {
+                    Event e;
+                    e.semitoneOffset = -12;          // snare lane
+                    e.beats          = 1.0 / 3.0;
+                    e.phrase         = phrase;
+                    e.label          = rl[i % 2];
+                    pattern.events.push_back (e);
+                }
+
+                addRest (1.0);
+            }
+            break;
+        }
+
+        case ExerciseSpec::Kind::funkBeat:
+        {
+            // The rock beat's syncopated cousin: sixteenth-note hats all
+            // bar, snare on 2 and 4, kick on 1 — and the second kick
+            // displaced onto the 'a' of 3, which is the whole point of the
+            // exercise. Single line again: one microphone, sequential hits.
+            struct Hit { double beat; int lane; const char* label; };
+            static const Hit hits[]
+                { { 0.00, -24, "K" }, { 0.25, 0, "H" }, { 0.50, 0, "H" }, { 0.75, 0, "H" },
+                  { 1.00, -12, "S" }, { 1.25, 0, "H" }, { 1.50, 0, "H" }, { 1.75, 0, "H" },
+                  { 2.00, -24, "K" }, { 2.25, 0, "H" }, { 2.50, 0, "H" },
+                  { 2.75, -24, "K" },
+                  { 3.00, -12, "S" }, { 3.25, 0, "H" }, { 3.50, 0, "H" }, { 3.75, 0, "H" } };
+
+            for (int r = 0; r < repeats; ++r)
+            {
+                const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
+
+                double previousBeat = 0.0;
+
+                for (const auto& h : hits)
+                {
+                    if (h.beat > previousBeat)
+                        addRest (h.beat - previousBeat);
+
+                    Event e;
+                    e.semitoneOffset = h.lane;
+                    e.beats          = 0.25;
+                    e.phrase         = phrase;
+                    e.label          = h.label;
+                    pattern.events.push_back (e);
+
+                    previousBeat = h.beat + 0.25;
+                }
+
+                addRest (1.0);   // one beat of silence after the bar line
+            }
+            break;
+        }
     }
 
     return pattern;
@@ -947,9 +1198,13 @@ juce::var ExerciseLibrary::buildChartJson (const ExerciseSpec& spec)
         note->setProperty ("midi", midi);
         note->setProperty ("centsOffset", 0.0);
         note->setProperty ("type", "normal");
-        note->setProperty ("syllable", e.label != nullptr ? juce::String (e.label)
-                            : spec.useSolfege             ? solfegeFor (e.semitoneOffset)
-                                                          : noteNameFor (midi));
+        note->setProperty ("syllable", e.label != nullptr
+                            ? juce::String (e.label)
+                            : spec.lyricNaming == ExerciseSpec::LyricNaming::nashville
+                              ? nashvilleNumber (e.semitoneOffset)
+                            : spec.lyricNaming == ExerciseSpec::LyricNaming::solfege
+                              ? solfegeFor (e.semitoneOffset)
+                            : noteNameFor (midi));
         note->setProperty ("syllableRole", "wordStart");
         note->setProperty ("phraseId", e.phrase);
         note->setProperty ("confidence", 1.0);
@@ -1010,6 +1265,10 @@ juce::var ExerciseLibrary::buildChartJson (const ExerciseSpec& spec)
     song->setProperty ("artist", juce::String (spec.bpm) + " bpm exercise");
     song->setProperty ("durationSeconds", t + 1.5);
     song->setProperty ("tuningHz", 440.0);
+
+    // The exercise's own root, as a pitch class: what makes degree-based
+    // naming on a SAVED exercise mean the same thing as it did when generated.
+    song->setProperty ("key", ((rootMidi % 12) + 12) % 12);
 
     juce::DynamicObject::Ptr generator (new juce::DynamicObject());
 

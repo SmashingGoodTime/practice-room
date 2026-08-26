@@ -94,6 +94,17 @@ juce::Colour lerpOklab (juce::Colour a, juce::Colour b, float t) noexcept
 }
 
 //==============================================================================
+juce::Colour readableOn (juce::Colour bg) noexcept
+{
+    // The same split JUCE's own contrasting() uses — perceived brightness, which
+    // is already Rec. 601-weighted — so chrome and highway agree about which
+    // fills are "light". Sheet Music's #F7F3E8 reads 0.95 and takes ink; the
+    // accent #56B4E9 reads 0.66 and takes ink too.
+    return bg.getPerceivedBrightness() > 0.5f ? juce::Colour (0xff101014)
+                                              : juce::Colour (0xfff2f2f6);
+}
+
+//==============================================================================
 // Background style <-> string
 //==============================================================================
 
@@ -129,12 +140,14 @@ const char* backgroundStyleToString (BackgroundStyle s) noexcept
 // one tells you exactly what you get. They are data and nothing branches on
 // which one is active.
 //
-// ONLY "Midnight" AND "Sheet Music" CARRY THE COLOUR-VISION GUARANTEE.
-// DESIGN.md §7 picks the Okabe-Ito palette because vermilion #D55E00 against
-// bluish green #009E73 stays separable under all three common dichromacies, and
-// those two presets keep that pair. "Neon" deliberately does not — it is a
-// preference, and the geometry (inside the bar / outside the bar) still carries
-// the signal on its own, which is why hue was never allowed to be load-bearing.
+// ONLY "Midnight", "Sheet Music" AND "Desert Daylight" CARRY THE COLOUR-VISION
+// GUARANTEE. DESIGN.md §7 picks the Okabe-Ito palette because vermilion
+// #D55E00 against bluish green #009E73 stays separable under all three common
+// dichromacies, and those presets keep that pair (Desert Daylight is Sheet
+// Music's pair re-tuned for daylight, not a new one). "Neon" deliberately does
+// not — it is a preference, and the geometry (inside the bar / outside the bar)
+// still carries the signal on its own, which is why hue was never allowed to be
+// load-bearing.
 //
 //==============================================================================
 
@@ -192,6 +205,114 @@ namespace
         v.ghostContourAlpha   = 0.35f;
         v.trailStartAlpha     = 0.70f;
         v.loopRegionAlpha     = 0.20f;
+
+        return v;
+    }
+
+    ThemeValues makeDesertDaylight()
+    {
+        // Sheet Music is the base, deliberately: warm paper and ink lines are
+        // the right answer in a desert-lit room at 10:00, where the default
+        // Midnight background behaves like a mirror. This preset exists because
+        // Sheet Music's STROKE WEIGHTS are still tuned for a desk: a dusty
+        // matte panel across a sunlit classroom kills thin lines and low alpha
+        // first, so contrast and stroke weight beat colour nuance every time.
+        //
+        // The High Contrast instincts (thick grid, thick trail, big dot) are
+        // correct here too — this is their light-background twin.
+        ThemeValues v = makeSheetMusic();
+
+        v.presetName = "Desert Daylight";
+
+        // Heavier grid and staff strokes. On paper these read as pen weight,
+        // not as noise; at 1 px they read as dust.
+        v.gridLineThicknessPx      = 2.0f;
+        v.gridLineOctaveThickPx    = 3.0f;
+        v.gridLabelHeightPx        = 13.0f;
+        v.staffLineThicknessPx     = 2.2f;
+        v.staffLedgerThicknessPx   = 1.8f;
+        v.targetBarBorderPx        = 2.0f;
+
+        // Larger type on both text channels — names inside the bars, syllables
+        // under them. A singer two metres back is part of the design brief now.
+        v.noteNameHeightPx         = 18.0f;
+        v.syllableHeightPx         = 17.0f;
+
+        // Trace: thicker, more opaque, bigger dot. trailStartAlpha especially:
+        // a 60% alpha trail over paper vanishes in daylight.
+        v.trailThicknessPx         = 3.0f;
+        v.trailStartAlpha          = 0.85f;
+        v.dotDiameterPx            = 9.0f;
+
+        // Slightly stronger alphas across the board — the same re-tune Sheet
+        // Music already did to Midnight's, pushed one step further for glare.
+        v.upcomingBarAlpha         = 0.55f;
+        v.haloAlpha                = 0.18f;
+        v.ghostContourAlpha        = 0.40f;
+
+        return v;
+    }
+
+    ThemeValues makeProjection()
+    {
+        // For teaching TO A ROOM: 4000 lumens onto a 16' x 14' wall, watched
+        // from the back by people who are singing, not squinting. Plain
+        // background (no grid, no staff — nothing between the eye and the
+        // bar), everything geometric made very heavy, type huge, and fewer
+        // semitones on screen so each note is physically larger.
+        //
+        // Doubles as the Instrument Labs preset when six people stand around
+        // one screen. Hue stays non-load-bearing, as everywhere: the signal is
+        // still inside-the-bar / outside-the-bar.
+        ThemeValues v;
+
+        v.presetName = "Projection";
+
+        v.backgroundStyle = BackgroundStyle::plain;
+
+        // Huge type. The caps in loadFrom allow 40 px; stay just under them so
+        // a hand-edit upwards has somewhere to go.
+        v.noteNameHeightPx   = 26.0f;
+        v.syllableHeightPx   = 24.0f;
+        v.gridLabelHeightPx  = 16.0f;
+
+        // THE TOOLBAR SCALES WITH THE HIGHWAY. A preset built to be read from
+        // the back of a room that left the chrome at desk size would put a 14 px
+        // menu in front of six people standing round the screen — and the
+        // exercise menu is exactly what somebody is reading when they walk up to
+        // it. The bands grow to match, or the bigger type is clipped by them.
+        v.uiFontPx        = 19.0f;
+        v.uiTitleFontPx   = 24.0f;
+        v.uiSmallFontPx   = 15.0f;
+        v.uiSpacingPx     = 11;
+        v.uiBorderPx      = 2.0f;
+
+        v.headerHeight       = 42;
+        v.controlsHeight     = 44;
+        v.controlsRow2Height = 42;
+        v.footerHeight       = 34;
+
+        // Very thick bars, trails and borders.
+        v.targetBarBorderPx        = 2.5f;
+        v.noteBarCornerRadiusPx    = 6.0f;
+        v.trailThicknessPx         = 6.0f;
+        v.trailStartAlpha          = 0.90f;
+        v.dotDiameterPx            = 16.0f;
+        v.dotRingPx                = 3.0f;
+        v.ghostContourThicknessPx  = 2.5f;
+
+        // Fewer semitones visible => notes physically larger. The lane floor
+        // (12) IS the point here: a projection view that zoomed out to a whole
+        // range would waste the wall.
+        v.semitonesVisible          = 12.0f;
+        v.minSemitonesVisible       = 12.0f;
+        v.zoomPaddingSemitones      = 2.0f;
+
+        // Alphas up: projector panels wash low-alpha fills before anything else.
+        v.upcomingBarAlpha   = 0.50f;
+        v.haloAlpha          = 0.18f;
+        v.scoredBarAlpha     = 0.90f;
+        v.loopRegionAlpha    = 0.30f;
 
         return v;
     }
@@ -258,6 +379,18 @@ namespace
         v.noteNameHeightPx      = 16.0f;
         v.syllableHeightPx      = 17.0f;
 
+        // Same argument as everywhere else in this preset: a low-vision user
+        // reading a 14 px menu item is not helped by a thicker grid line behind
+        // it. Borders go to 2 px for the same reason the staff lines did.
+        v.uiFontPx        = 16.0f;
+        v.uiTitleFontPx   = 20.0f;
+        v.uiSmallFontPx   = 13.0f;
+        v.uiBorderPx      = 2.0f;
+
+        v.headerHeight    = 36;
+        v.controlsHeight  = 38;
+        v.footerHeight    = 30;
+
         return v;
     }
 
@@ -290,8 +423,8 @@ namespace
         v.noteNotSung       = juce::Colour (0xff3a2e58);
         v.editSelection     = juce::Colour (0xffffe94a);
 
-        v.pianoWhiteKey     = juce::Colour (0xff241a3c);
-        v.pianoBlackKey     = juce::Colour (0xff0a0614);
+        v.pianoWhiteKey     = juce::Colour (0xff31235a);
+        v.pianoBlackKey     = juce::Colour (0xff170f2c);
         v.pianoKeyBorder    = juce::Colour (0xff3a2e58);
         v.pianoLabel        = juce::Colour (0xff9a8acf);
 
@@ -308,15 +441,20 @@ namespace
 
 juce::StringArray Theme::getPresetNames()
 {
-    return { "Midnight", "Sheet Music", "Staff Dark", "High Contrast", "Neon" };
+    // Desert Daylight sits next to Sheet Music because it IS Sheet Music,
+    // re-weighted; Projection goes last as the room-scale outlier.
+    return { "Midnight", "Sheet Music", "Desert Daylight",
+             "Staff Dark", "High Contrast", "Neon", "Projection" };
 }
 
 ThemeValues Theme::getPreset (const juce::String& name)
 {
-    if (name == "Sheet Music")   return makeSheetMusic();
-    if (name == "Staff Dark")    return makeStaffDark();
-    if (name == "High Contrast") return makeHighContrast();
-    if (name == "Neon")          return makeNeon();
+    if (name == "Sheet Music")     return makeSheetMusic();
+    if (name == "Desert Daylight") return makeDesertDaylight();
+    if (name == "Staff Dark")      return makeStaffDark();
+    if (name == "High Contrast")   return makeHighContrast();
+    if (name == "Neon")            return makeNeon();
+    if (name == "Projection")      return makeProjection();
 
     return {};     // "Midnight" — the compiled-in DESIGN.md values
 }
@@ -537,6 +675,14 @@ bool Theme::writeValuesToFile (const ThemeValues& d)
     setProp (colours, "transportPlayhead", colourToString (d.transportPlayhead));
     setProp (colours, "loopRegion",        colourToString (d.loopRegion));
 
+    juce::DynamicObject::Ptr ui (new juce::DynamicObject());
+    setProp (ui, "fontPx",         d.uiFontPx);
+    setProp (ui, "titleFontPx",    d.uiTitleFontPx);
+    setProp (ui, "smallFontPx",    d.uiSmallFontPx);
+    setProp (ui, "spacingPx",      d.uiSpacingPx);
+    setProp (ui, "cornerRadiusPx", d.uiCornerRadiusPx);
+    setProp (ui, "borderPx",       d.uiBorderPx);
+
     juce::DynamicObject::Ptr lane (new juce::DynamicObject());
     setProp (lane, "headerHeight",          d.headerHeight);
     setProp (lane, "controlsHeight",        d.controlsHeight);
@@ -618,6 +764,7 @@ bool Theme::writeValuesToFile (const ThemeValues& d)
                                              "picking a preset REPLACES this file."));
     setProp (root, "preset",    d.presetName);
     setProp (root, "colours",   juce::var (colours.get()));
+    setProp (root, "ui",        juce::var (ui.get()));
     setProp (root, "lane",      juce::var (lane.get()));
     setProp (root, "highway",   juce::var (highway.get()));
     setProp (root, "piano",     juce::var (piano.get()));
@@ -710,6 +857,7 @@ bool Theme::loadFrom (const juce::File& file)
     const auto trace     = childObject (root, "trace");
     const auto tol       = childObject (root, "tolerance");
     const auto smoothing = childObject (root, "smoothing");
+    const auto ui        = childObject (root, "ui");
 
     v.background        = readColour (colours, "background",        d.background);
     v.panel             = readColour (colours, "panel",             d.panel);
@@ -742,6 +890,13 @@ bool Theme::loadFrom (const juce::File& file)
     v.transportDensity  = readColour (colours, "transportDensity",  d.transportDensity);
     v.transportPlayhead = readColour (colours, "transportPlayhead", d.transportPlayhead);
     v.loopRegion        = readColour (colours, "loopRegion",        d.loopRegion);
+
+    v.uiFontPx         = juce::jlimit (8.0f,  36.0f, readFloat (ui, "fontPx",         d.uiFontPx));
+    v.uiTitleFontPx    = juce::jlimit (8.0f,  48.0f, readFloat (ui, "titleFontPx",    d.uiTitleFontPx));
+    v.uiSmallFontPx    = juce::jlimit (7.0f,  30.0f, readFloat (ui, "smallFontPx",    d.uiSmallFontPx));
+    v.uiSpacingPx      = juce::jlimit (0,     40,    readInt   (ui, "spacingPx",      d.uiSpacingPx));
+    v.uiCornerRadiusPx = juce::jlimit (0.0f,  24.0f, readFloat (ui, "cornerRadiusPx", d.uiCornerRadiusPx));
+    v.uiBorderPx       = juce::jlimit (0.0f,   6.0f, readFloat (ui, "borderPx",       d.uiBorderPx));
 
     v.headerHeight          = juce::jlimit (0,     200,    readInt   (lane, "headerHeight",          d.headerHeight));
     v.controlsHeight        = juce::jlimit (0,     200,    readInt   (lane, "controlsHeight",        d.controlsHeight));

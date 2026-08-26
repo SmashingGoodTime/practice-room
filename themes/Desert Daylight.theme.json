@@ -1,0 +1,28 @@
+{
+  "_comment": "Desert Daylight - Sheet Music re-weighted for desert light at 10:00. Warm paper, ink staff lines, heavier strokes and bigger type so a dusty matte panel in a sunlit room cannot eat the signal. Drop this on the season drive as theme.json (or copy its contents over %APPDATA%/PracticeRoom/theme.json); the app hot-reloads it within 250 ms, no rebuild. Carries Sheet Music's colour-vision guarantee: the signal is geometry (inside the bar / outside the bar), never hue.",
+
+  "preset": "Sheet Music",
+
+  "lane": {
+    "gridLineThicknessPx": 2.0,
+    "gridLineOctaveThickPx": 3.0,
+    "gridLabelHeightPx": 13.0,
+    "targetBarBorderPx": 2.0,
+    "upcomingBarAlpha": 0.55,
+    "haloAlpha": 0.18
+  },
+
+  "highway": {
+    "staffLineThicknessPx": 2.2,
+    "staffLedgerThicknessPx": 1.8,
+    "noteNameHeightPx": 18.0,
+    "syllableHeightPx": 17.0,
+    "ghostContourAlpha": 0.40
+  },
+
+  "trace": {
+    "trailThicknessPx": 3.0,
+    "trailStartAlpha": 0.85,
+    "dotDiameterPx": 9.0
+  }
+}

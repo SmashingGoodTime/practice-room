@@ -160,7 +160,7 @@ juce::String TakeSummary::headline() const
     {
         s << " You sat consistently " << juce::roundToInt (absMean) << " cents "
           << (systematicallyFlat ? "FLAT" : "SHARP")
-          << " — that is a single habit to fix, not "
+          << juce::String::fromUTF8 (" — that is a single habit to fix, not ")
           << (notesPoor + notesMissed) << " separate mistakes.";
     }
     else if (meanAbsCents > 35.0f)
@@ -171,8 +171,8 @@ juce::String TakeSummary::headline() const
     }
     else if (percentInTune >= 0.85f && coverage >= 0.8f)
     {
-        s << " That is solid — tighten the tolerance in theme.json if you want "
-             "this to stay hard.";
+        s << juce::String::fromUTF8 (" That is solid — tighten the tolerance in "
+                                     "theme.json if you want this to stay hard.");
     }
 
     return s;

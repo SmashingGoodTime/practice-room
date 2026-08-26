@@ -222,6 +222,20 @@ void NoteHighwayComponent::setGutterLabelsVisible (bool shouldShow)
     repaint();
 }
 
+void NoteHighwayComponent::setNamingMode (NoteNamingMode mode,
+                                          int keyRootPitchClass) noexcept
+{
+    keyRootPitchClass = ((keyRootPitchClass % 12) + 12) % 12;
+
+    if (namingMode == mode && namingKeyPitchClass == keyRootPitchClass)
+        return;
+
+    namingMode         = mode;
+    namingKeyPitchClass = keyRootPitchClass;
+
+    repaint();
+}
+
 void NoteHighwayComponent::setSelectedNoteId (int noteId) noexcept
 {
     if (selectedNoteId == noteId)
@@ -885,10 +899,17 @@ void NoteHighwayComponent::paintNoteName (juce::Graphics& g, const ChartNote& n,
     // door, so the octave digit goes before the name does, and the name goes
     // before it is ever allowed to spill: "C" on a passing sixteenth is worth
     // more than nothing, and worth less than pointing at the wrong note.
-    auto name  = midiNoteName (n.midi, v.noteNameShowOctave);
+    //
+    // Nashville degrees are already shorter than any letter name, so the
+    // octave-drop fallback has nothing to drop and no measuring to save.
+    auto name  = namingMode == NoteNamingMode::nashville
+                   ? nashvilleNumber (n.midi - namingKeyPitchClass)
+                   : midiNoteName (n.midi, v.noteNameShowOctave);
+
     auto textW = juce::GlyphArrangement::getStringWidth (font, name);
 
-    if (textW + kNoteNamePaddingPx > w && v.noteNameShowOctave)
+    if (textW + kNoteNamePaddingPx > w && v.noteNameShowOctave
+        && namingMode != NoteNamingMode::nashville)
     {
         name  = midiNoteName (n.midi, false);
         textW = juce::GlyphArrangement::getStringWidth (font, name);
@@ -907,6 +928,17 @@ void NoteHighwayComponent::paintNoteName (juce::Graphics& g, const ChartNote& n,
     const auto blended = insideBar ? v.background.overlaidWith (interior)
                                    : v.background;
 
+    // contrasting(0.95f), and NOT a plain black/white pick.
+    //
+    // This looks like a colour that could be simplified and it cannot. JUCE's
+    // contrasting() already chooses its end by getPerceivedBrightness(), then
+    // overlays it at 95% — so it lands *almost* on black or white while keeping
+    // 5% of the fill's own hue, which is what stops the name looking like a
+    // sticker on the bar. Swapping it for a hard #101014/#F2F2F6 pick was
+    // measured on the render harness across all seven presets and came out
+    // WORSE everywhere it differed at all: 7.88:1 -> 7.29:1 on Midnight,
+    // 5.13:1 -> 4.94:1 on Desert Daylight, no better anywhere. The alpha below
+    // is why — a 92% near-black sits lighter than a 95% true black.
     g.setColour (blended.contrasting (0.95f)
                         .withAlpha (juce::jlimit (0.0f, 1.0f, v.noteNameAlpha * alphaScale)));
     g.setFont (font);

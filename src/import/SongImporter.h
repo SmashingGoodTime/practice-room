@@ -98,10 +98,18 @@ public:
     /** Begin. Returns false and fills `error` if nothing was started.
 
         `part` selects which chart the pipeline writes: "voice" (the vocal
-        melody, the default and the historical behaviour), "bass" or "drums"
-        for those instruments' OWN part (chart-bass.json / chart-drums.json).
-        Guitar and piano have no isolatable part in the current model set, so
-        they import as "voice". */
+        melody, the default and the historical behaviour), or "bass", "guitar",
+        "piano" or "drums" for that instrument's OWN part, written alongside as
+        chart-<part>.json.
+
+        Guitar and piano need the SIX-source separator (htdemucs_6s) rather than
+        the four-source HDemucs the bass and drum stems come from; the pipeline
+        picks the model from the part and only promotes when it has to, because
+        the six-source checkpoint scores worse on bass and drums than the model
+        it would replace. Both are charted as a SINGLE LINE — the format has no
+        simultaneous notes — and say so in a chart warning.
+
+        Anything else is coerced to "voice" rather than passed through. */
     bool start (const juce::File& audioFile, const juce::String& part,
                 juce::String& error);
 

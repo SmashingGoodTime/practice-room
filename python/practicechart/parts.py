@@ -6,9 +6,11 @@ Every instrument used to practise the VOCAL melody, because stage 0-2 chart the
 vocal stem and nothing else. A bassist loading such a chart is being handed
 somebody else's part. This module produces sibling charts from their OWN part:
 
-    songs/<id>/chart.json         vocal melody (stages 0-5, unchanged)
-    songs/<id>/chart-bass.json    the bass line  (HDemucs stem -> pyin -> notes)
-    songs/<id>/chart-drums.json   the drum hits (HDemucs stem -> onsets -> rhythm)
+    songs/<id>/chart.json          vocal melody (stages 0-5, unchanged)
+    songs/<id>/chart-bass.json     the bass line  (HDemucs stem -> pyin -> notes)
+    songs/<id>/chart-guitar.json   the guitar line (htdemucs_6s stem -> pyin)
+    songs/<id>/chart-piano.json    the piano line  (htdemucs_6s stem -> pyin)
+    songs/<id>/chart-drums.json    the drum hits (HDemucs stem -> onsets -> rhythm)
 
 All three reference the same backing.wav and share the song folder; only the
 chart file differs, so the app loads any of them through the existing chart
@@ -16,18 +18,33 @@ path machinery with no new storage concepts.
 
 WHAT EACH PART ACTUALLY IS
 --------------------------
-bass   HDemucs' bass stem (real four-way separation - audio-separator's registry
-       has no multi-stem models), then librosa.pyin pitched down to 35 Hz so the
-       open E string exists (SwiftF0 floors at 46.9 Hz = B1). Notes are built by
-       a small dedicated segmenter: a bass line is monophonic by definition, so
-       "voiced run, split on pitch jumps" beats the syllable-oriented vocal
-       segmenter here.
+bass   HDemucs' bass stem (real four-way separation, from the model bundled in
+       torchaudio), then librosa.pyin pitched down to 35 Hz so the open E string
+       exists (SwiftF0 floors at 46.9 Hz = B1). Notes are built by a small
+       dedicated segmenter: a bass line is monophonic by definition, so "voiced
+       run, split on pitch jumps" beats the syllable-oriented vocal segmenter
+       here.
+
+guitar The same segmenter and the same pyin, from stems/guitar.wav and
+piano  stems/piano.wav -- which need the SIX-source checkpoint htdemucs_6s,
+       since the four-source model puts both instruments inside "other". It is
+       in audio-separator's registry (declared stems: vocals, drums, bass,
+       guitar, piano, other), so no new package is involved; separate.py
+       promotes to it only when one of these two parts is asked for, because it
+       scores worse than the four-source model on bass and drums.
+
+       BOTH ARE MONOPHONIC REDUCTIONS AND SAY SO. A guitar and a piano are
+       polyphonic and chart.validate() forbids overlapping notes, so a chord
+       becomes one wandering line rather than several notes. Honest for a riff
+       or a right-hand melody, misleading for rhythm playing - hence the
+       MONOPHONIC_REDUCTION warning on every chart these produce. Real chord
+       charts need the schema to grow simultaneous notes first.
 
 drums  HDemucs' drums stem, then onset TIMES only. A drum has no pitch; the
        chart is a rhythm line on one display lane, and the app's onset-mode
        scoring measures WHEN each hit landed. No lyrics, no contour.
 
-Both parts keep lyrics OFF and write no UltraStar sidecar: neither is a sung
+No part keeps lyrics ON or writes an UltraStar sidecar: none of them is a sung
 line, and pretending otherwise would put nonsense text over the notes.
 """
 
@@ -49,11 +66,19 @@ from .paths import SongPaths, file_fingerprint, is_cache_fresh
 __all__ = [
     "BASS_FMIN_HZ",
     "BASS_FMAX_HZ",
+    "GUITAR_FMIN_HZ",
+    "GUITAR_FMAX_HZ",
+    "PIANO_FMIN_HZ",
+    "PIANO_FMAX_HZ",
+    "PITCHED_PART_RANGES",
     "DRUM_LANE_MIDI",
     "PartChartResult",
     "available_parts",
     "part_chart_path",
     "build_bass_part",
+    "build_guitar_part",
+    "build_piano_part",
+    "build_pitched_part",
     "build_drums_part",
 ]
 
@@ -63,6 +88,40 @@ Progress = Callable[[str], None]
 # a five-string; 300 Hz is comfortably above any fretted bass note that matters.
 BASS_FMIN_HZ = 35.0
 BASS_FMAX_HZ = 300.0
+
+# Guitar: open low E is 82.4 Hz, and 1400 Hz clears the 24th fret of the high E
+# (E6, 1319 Hz) with room for a bend on top of it.
+GUITAR_FMIN_HZ = 75.0
+GUITAR_FMAX_HZ = 1400.0
+
+# Piano: NOT the instrument's full range. A0 is 27.5 Hz and C8 is 4186, but this
+# tracks ONE line out of a separated piano stem, and widening a monophonic
+# tracker's search to eight octaves buys octave errors, not notes. Two octaves
+# either side of middle C is where a practised line lives.
+PIANO_FMIN_HZ = 55.0
+PIANO_FMAX_HZ = 2100.0
+
+#: Per-part pyin search range and the stem it reads.
+PITCHED_PART_RANGES: dict[str, tuple[float, float]] = {
+    "bass":   (BASS_FMIN_HZ, BASS_FMAX_HZ),
+    "guitar": (GUITAR_FMIN_HZ, GUITAR_FMAX_HZ),
+    "piano":  (PIANO_FMIN_HZ, PIANO_FMAX_HZ),
+}
+
+# WHAT A GUITAR OR PIANO PART CHART HONESTLY IS.
+#
+# Both instruments are POLYPHONIC and the chart schema is not: chart.validate()
+# enforces that notes may abut but never overlap, and every consumer downstream
+# - the highway's one bar at a time, the octave-folded trace, TakeScorer's
+# single active note - is built on that. So a strummed chord does not become six
+# notes here. pyin reports ONE f0 per frame, and on a chord that is whichever
+# partial dominates, wandering between voices as the strum decays.
+#
+# That is genuinely useful for a single-note line - a riff, a lead break, a
+# right-hand melody - and genuinely misleading for rhythm playing, so the chart
+# says so in a warning the app shows rather than quietly presenting a guess as a
+# part. Real chord charts need the schema to grow simultaneous notes first.
+_POLYPHONIC_PARTS = ("guitar", "piano")
 
 # The single display lane a drum rhythm chart lives on. Nothing about a kick
 # "is" MIDI 60 - this only decides where the bar is drawn.
@@ -97,7 +156,7 @@ def part_chart_path(song: SongPaths, part: str) -> Path:
 def available_parts(song: SongPaths) -> list[str]:
     """Parts with a chart present in this song folder, voice first."""
     parts = ["voice"] if song.chart_json.exists() else []
-    for name in ("bass", "drums"):
+    for name in ("bass", "guitar", "piano", "drums"):
         if part_chart_path(song, name).exists():
             parts.append(name)
     return parts
@@ -232,22 +291,42 @@ def _assemble_part_chart(
 # bass
 # --------------------------------------------------------------------------- #
 
+def _part_cache_path(song: SongPaths, part: str) -> Path:
+    return song.cache_dir / f"f0-{part}.npz"
+
+
 def _bass_cache_path(song: SongPaths) -> Path:
-    return song.cache_dir / "f0-bass.npz"
+    return _part_cache_path(song, "bass")
 
 
-def bass_f0_for_song(song: SongPaths, force: bool = False,
-                     progress: Optional[Progress] = None) -> F0Result:
-    """pyin over stems/bass.wav, cached at cache/f0-bass.npz."""
+def pitched_f0_for_song(song: SongPaths, part: str, force: bool = False,
+                        progress: Optional[Progress] = None) -> F0Result:
+    """pyin over stems/<part>.wav, cached at cache/f0-<part>.npz.
+
+    ONE tracker for bass, guitar and piano rather than three near-copies. The
+    only thing that differs between them is the search range, and three copies
+    of this function would be three places to fix the next time pyin's defaults
+    move. What is NOT shared is the segmenter's constants - see
+    notes_from_pitched_f0.
+    """
     say = progress or (lambda _msg: None)
-    audio_path = song.vocals_wav.parent / "bass.wav"
+
+    try:
+        fmin_hz, fmax_hz = PITCHED_PART_RANGES[part]
+    except KeyError:
+        raise ValueError(
+            f"{part!r} is not a pitched part; expected one of "
+            f"{', '.join(sorted(PITCHED_PART_RANGES))}") from None
+
+    audio_path = song.stems_dir / f"{part}.wav"
 
     if not audio_path.exists():
         raise FileNotFoundError(
             f"{audio_path} does not exist - run the part separation first "
-            f"(practicechart build --part bass).")
+            f"(practicechart build --part {part}).")
 
-    cache_path = _bass_cache_path(song)
+    cache_path = _part_cache_path(song, part)
+    cache_tag = f"{part}-{_PARTS_CACHE_FORMAT}"
 
     if not force and is_cache_fresh(cache_path, audio_path):
         try:
@@ -256,8 +335,8 @@ def bass_f0_for_song(song: SongPaths, force: bool = False,
             cached = load_f0_cache(cache_path)
         except Exception:                          # noqa: BLE001
             cached = None
-        if cached is not None and cached.meta.get("format") == f"bass-{_PARTS_CACHE_FORMAT}":
-            say(f"bass f0 cache hit: {cache_path}")
+        if cached is not None and cached.meta.get("format") == cache_tag:
+            say(f"{part} f0 cache hit: {cache_path}")
             return cached
 
     import librosa
@@ -266,11 +345,11 @@ def bass_f0_for_song(song: SongPaths, force: bool = False,
     audio = load_audio_16k(audio_path)
     tuning_hz = _load_tuning_hz(song)
 
-    say(f"tracking bass pitch (librosa.pyin, {BASS_FMIN_HZ:g}-{BASS_FMAX_HZ:g} Hz)")
+    say(f"tracking {part} pitch (librosa.pyin, {fmin_hz:g}-{fmax_hz:g} Hz)")
     hop_length = 256                               # 16 ms at 16 kHz, matches SwiftF0's hop scale
     f0, voiced_flag, voiced_prob = librosa.pyin(
         audio, sr=16000,
-        fmin=BASS_FMIN_HZ, fmax=BASS_FMAX_HZ,
+        fmin=fmin_hz, fmax=fmax_hz,
         frame_length=2048, hop_length=hop_length,
         fill_na=np.nan,
     )
@@ -285,20 +364,49 @@ def bass_f0_for_song(song: SongPaths, force: bool = False,
         confidence=confidence,
         hop_seconds=float(hop_length / 16000),   # seconds between frames, like SwiftF0's
         tuning_hz=tuning_hz,
-        fmin_hz=BASS_FMIN_HZ,
-        fmax_hz=BASS_FMAX_HZ,
+        fmin_hz=fmin_hz,
+        fmax_hz=fmax_hz,
         meta={
-            "format": f"bass-{_PARTS_CACHE_FORMAT}",
+            "format": cache_tag,
             "model": "librosa.pyin",
             "source": audio_path.name,
             "sourceFingerprint": file_fingerprint(audio_path),
         },
     )
-    say("bass pitch tracked")
+    say(f"{part} pitch tracked")
     return result
 
 
-def notes_from_bass_f0(
+def bass_f0_for_song(song: SongPaths, force: bool = False,
+                     progress: Optional[Progress] = None) -> F0Result:
+    """pyin over stems/bass.wav. Kept as a name of its own because it is the
+    one every caller and test already uses."""
+    return pitched_f0_for_song(song, "bass", force=force, progress=progress)
+
+
+#: Segmenter constants per part. The ALGORITHM is shared; these are not.
+#:
+#: A guitar's minimum note is shorter than a bass's because a pick attack is
+#: shorter than a finger pluck, and its merge gap is tighter because a
+#: re-picked string at the same pitch is a second note where a bass's finger
+#: bounce usually is not. A piano note cannot be re-articulated faster than the
+#: escapement allows, so its floor sits between the two, and its jump threshold
+#: is tightest of the three: a piano is fretless-free - the pitch does not slide
+#: at all - so any real pitch movement inside a run IS a new note.
+_PITCHED_SEGMENTER = {
+    "bass":   dict(min_note_seconds=_BASS_NOTE_MIN_SECONDS,
+                   merge_gap_seconds=_BASS_MERGE_GAP_SECONDS,
+                   jump_semitones=_BASS_JUMP_SEMITONES),
+    "guitar": dict(min_note_seconds=0.07,
+                   merge_gap_seconds=0.035,
+                   jump_semitones=0.7),
+    "piano":  dict(min_note_seconds=0.08,
+                   merge_gap_seconds=0.030,
+                   jump_semitones=0.55),
+}
+
+
+def notes_from_pitched_f0(
     f0: F0Result,
     *,
     confidence_threshold: float = 0.5,
@@ -306,12 +414,12 @@ def notes_from_bass_f0(
     merge_gap_seconds: float = _BASS_MERGE_GAP_SECONDS,
     jump_semitones: float = _BASS_JUMP_SEMITONES,
 ) -> list[Note]:
-    """Segment a bass f0 track into notes.
+    """Segment a monophonic f0 track into notes.
 
-    Deliberately NOT the vocal segmenter: a bass line is monophonic and has no
-    syllables or consonant gaps to reason about. Voiced runs are split wherever
-    the pitch moves more than `jump_semitones` from the running median - which
-    is what a fretted articulation looks like in f0 space - then short fragments
+    Deliberately NOT the vocal segmenter: an instrument line has no syllables or
+    consonant gaps to reason about. Voiced runs are split wherever the pitch
+    moves more than `jump_semitones` from the running median - which is what a
+    fretted or struck articulation looks like in f0 space - then short fragments
     are dropped and same-pitch neighbours across a tiny gap are merged.
     """
     midi = np.full(len(f0), np.nan)
@@ -378,21 +486,42 @@ def notes_from_bass_f0(
     return notes
 
 
-def build_bass_part(
+def notes_from_bass_f0(f0: F0Result, **kwargs) -> list[Note]:
+    """The bass spelling of notes_from_pitched_f0, whose defaults ARE the bass
+    constants. Kept because it is the name the tests and callers already use."""
+    return notes_from_pitched_f0(f0, **kwargs)
+
+
+def build_pitched_part(
     song: SongPaths,
+    part: str,
     rep_progress: Progress,
     *,
     force: bool = False,
     phrase_gap: float = 2.0,
 ) -> PartChartResult:
-    """Stage set for the bass part chart. Assumes stems/bass.wav already exists."""
-    f0 = bass_f0_for_song(song, force=force, progress=rep_progress)
-    notes = notes_from_bass_f0(f0)
-    rep_progress(f"{len(notes)} bass notes segmented")
+    """Stage set for a monophonic part chart. Assumes stems/<part>.wav exists.
+
+    One builder for bass, guitar and piano. They differ in the pyin range
+    (PITCHED_PART_RANGES), the segmenter's constants (_PITCHED_SEGMENTER), the
+    separator that produced the stem, and - for the two polyphonic instruments -
+    a warning saying what the chart can and cannot be. Nothing else about
+    turning an f0 track into a chart is instrument-specific, and three copies of
+    this function would be three places for the contour's rateHz arithmetic to
+    drift.
+    """
+    if part not in PITCHED_PART_RANGES:
+        raise ValueError(
+            f"{part!r} is not a pitched part; expected one of "
+            f"{', '.join(sorted(PITCHED_PART_RANGES))}")
+
+    f0 = pitched_f0_for_song(song, part, force=force, progress=rep_progress)
+    notes = notes_from_pitched_f0(f0, **_PITCHED_SEGMENTER[part])
+    rep_progress(f"{len(notes)} {part} notes segmented")
 
     if not notes:
-        raise RuntimeError("no bass notes were found in stems/bass.wav - "
-                           "the separation may have failed on this recording.")
+        raise RuntimeError(f"no {part} notes were found in stems/{part}.wav - "
+                           f"the separation may have failed on this recording.")
 
     # The ghost contour shows the player exactly how the original line sits
     # between the semitones, same as it does for singers.
@@ -400,11 +529,33 @@ def build_bass_part(
     voiced = (f0.confidence >= 0.5) & (f0.hz > 0.0)
     frac_midi[voiced] = 69.0 + 12.0 * np.log2(f0.hz[voiced] / f0.tuning_hz)
 
+    from .separate import PARTS6_SEPARATOR_ID, PARTS_SEPARATOR_ID
+
+    separator = PARTS6_SEPARATOR_ID if part in _POLYPHONIC_PARTS else PARTS_SEPARATOR_ID
+
+    warnings: list[Warning] = []
+
+    if part in _POLYPHONIC_PARTS:
+        duration = _duration_seconds(song)
+        warnings.append(Warning(
+            code="MONOPHONIC_REDUCTION",
+            startSeconds=0.0,
+            endSeconds=float(duration),
+            message=(
+                f"This {part} chart is a SINGLE LINE. The {part} is polyphonic and "
+                f"the chart format is not - notes may abut but never overlap - so "
+                f"a chord is not six notes here: the tracker reports one pitch per "
+                f"frame and on a chord that is whichever voice dominates. Trust it "
+                f"on single-note playing (riffs, lead lines, a right-hand melody); "
+                f"do not read it as a chord chart."
+            ),
+        ))
+
     chart = _assemble_part_chart(
-        song, part="bass", notes=notes, phrase_gap=phrase_gap,
+        song, part=part, notes=notes, phrase_gap=phrase_gap,
         title_suffix=song.song_id,
         pitch_model="librosa.pyin",
-        separator="htdemucs (torchaudio)",
+        separator=separator,
         contour=Contour(
             # Frames per SECOND, derived from the actual grid rather than the
             # nominal hop - pyin's frame count can disagree with the file
@@ -415,14 +566,36 @@ def build_bass_part(
             fracMidi=[None if np.isnan(v) else round(float(v), 2) for v in frac_midi],
             confidence=[round(float(c), 3) for c in f0.confidence],
         ),
+        extra_warnings=warnings,
     )
     chart.validate()
 
-    out = part_chart_path(song, "bass")
+    out = part_chart_path(song, part)
     chart.write_json(out)
     rep_progress(f"wrote {out}")
-    return PartChartResult(part="bass", chart_path=out, notes=len(notes),
+    return PartChartResult(part=part, chart_path=out, notes=len(notes),
                            phrases=len(chart.phrases), skipped_separation=False)
+
+
+def build_bass_part(song: SongPaths, rep_progress: Progress, *,
+                    force: bool = False, phrase_gap: float = 2.0) -> PartChartResult:
+    """The bass spelling of build_pitched_part."""
+    return build_pitched_part(song, "bass", rep_progress,
+                              force=force, phrase_gap=phrase_gap)
+
+
+def build_guitar_part(song: SongPaths, rep_progress: Progress, *,
+                      force: bool = False, phrase_gap: float = 2.0) -> PartChartResult:
+    """The guitar spelling. Needs stems/guitar.wav, which only htdemucs_6s makes."""
+    return build_pitched_part(song, "guitar", rep_progress,
+                              force=force, phrase_gap=phrase_gap)
+
+
+def build_piano_part(song: SongPaths, rep_progress: Progress, *,
+                     force: bool = False, phrase_gap: float = 2.0) -> PartChartResult:
+    """The piano spelling. Needs stems/piano.wav, which only htdemucs_6s makes."""
+    return build_pitched_part(song, "piano", rep_progress,
+                              force=force, phrase_gap=phrase_gap)
 
 
 # --------------------------------------------------------------------------- #

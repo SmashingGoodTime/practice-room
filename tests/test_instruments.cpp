@@ -26,13 +26,18 @@
 #include <juce_core/juce_core.h>
 
 #include <cmath>
+#include <algorithm>
 #include <iostream>
 #include <vector>
 
 #include "app/Instrument.h"
 #include "chart/Chart.h"
 #include "dsp/OnsetDetector.h"
+#include "exercise/ExerciseDiagram.h"
 #include "exercise/ExerciseLibrary.h"
+#include "exercise/ExerciseSpeech.h"
+#include "ui/NoteNaming.h"
+#include "app/StudentProfile.h"
 
 namespace pr
 {
@@ -225,6 +230,508 @@ int main()
         check (activeWindows >= 2 && activeWindows < 60,
                "onset detector: active tail is bounded",
                "active hops: " + juce::String (activeWindows));
+    }
+
+    //==========================================================================
+    // Nashville numbers and the third naming mode.
+    //
+    // Theory Foundations reads degrees by ear first, so the generated
+    // syllables must be degrees OF THE ROOT — transposition-invariant, the
+    // whole reason the camp teaches this vocabulary.
+    //==========================================================================
+    {
+        check (nashvilleNumber (0) == "1",  "nashville: root is 1");
+        check (nashvilleNumber (7) == "5",  "nashville: fifth is 5");
+        check (nashvilleNumber (12) == "1", "nashville: octave wraps to 1");
+        check (nashvilleNumber (-12) == "1","nashville: octave below wraps to 1");
+        check (nashvilleNumber (4) == "3",  "nashville: major third is 3");
+        check (nashvilleNumber (10) == "#6","nashville: minor seventh is #6");
+
+        ExerciseSpec spec;
+        spec.kind = ExerciseSpec::Kind::majorScale;
+        spec.rootMidi = 57;                       // A2 — deliberately not C
+
+        spec.lyricNaming = ExerciseSpec::LyricNaming::nashville;
+
+        juce::String error;
+        auto chart = ExerciseLibrary::buildChart (spec, error);
+
+        check (chart != nullptr, "nashville exercise builds",
+               error);
+
+        if (chart != nullptr)
+        {
+            const auto& notes = chart->getNotes();
+
+            bool degreesRelative = true;
+            bool sawDegreeOne = false;
+
+            for (const auto& n : notes)
+            {
+                const int degree = ((n.midi - spec.rootMidi) % 12 + 12) % 12;
+                const juce::String expected = nashvilleNumber (degree);
+
+                if (n.syllable != expected)
+                    degreesRelative = false;
+
+                if (degree == 0 && n.syllable == "1")
+                    sawDegreeOne = true;
+            }
+
+            check (degreesRelative,
+                   "nashville syllables are degrees of the exercise root");
+            check (sawDegreeOne, "nashville: the root is labelled 1");
+        }
+
+        // Solfege still works after the enum change — a silent regression here
+        // would reach the classroom as gibberish syllables on every warm-up.
+        spec.lyricNaming = ExerciseSpec::LyricNaming::solfege;
+        chart = ExerciseLibrary::buildChart (spec, error);
+
+        if (chart != nullptr && ! chart->getNotes().empty())
+            check (chart->getNotes().front().syllable == "do",
+                   "solfege: root of a major scale is do");
+        else
+            check (false, "solfege exercise builds");
+
+        spec.lyricNaming = ExerciseSpec::LyricNaming::letters;
+        chart = ExerciseLibrary::buildChart (spec, error);
+
+        if (chart != nullptr && ! chart->getNotes().empty())
+            check (chart->getNotes().front().syllable == "A2",
+                   "letters: root names the actual pitch");
+        else
+            check (false, "letters exercise builds");
+    }
+
+    //==========================================================================
+    // Student profiles: round-trip through disk, and name validation.
+    //==========================================================================
+    {
+        StudentProfile p;
+        p.name            = "_pr_test_student";
+        p.instrumentName  = "Voice";
+        p.rangeLowMidi    = 48;
+        p.rangeHighMidi   = 72;
+        p.rangeKnown      = true;
+        p.rootMidi        = 57;
+        p.bpm             = 84;
+        p.tFullCents      = 25.0f;
+        p.tZeroCents      = 100.0f;
+        p.inputLatencyMs  = 170;
+        p.outputLatencyMs = 210;
+
+        check (StudentProfiles::save (p), "profile save round one");
+
+        StudentProfile loaded;
+        check (StudentProfiles::load ("_pr_test_student", loaded),
+               "profile load finds saved student");
+        check (loaded.rangeKnown && loaded.rangeLowMidi == 48
+                 && loaded.rangeHighMidi == 72 && loaded.rootMidi == 57
+                 && loaded.bpm == 84 && loaded.inputLatencyMs == 170,
+               "profile fields survive the round trip");
+
+        check (StudentProfiles::isValidName ("Jordan K."),
+               "names with spaces and dots are legal");
+        check (! StudentProfiles::isValidName (""),
+               "an empty name is not a student");
+        check (! StudentProfiles::isValidName ("   "),
+               "whitespace is not a student");
+        check (! StudentProfiles::isValidName (".hidden"),
+               "a leading dot would hide the file - rejected");
+
+        check (StudentProfiles::appendHistory ("_pr_test_student",
+                                               "2026-08-25T10:00:00Z",
+                                               "demo", "Demo Song",
+                                               88.0f, -4.2f, "Solid take.",
+                                               juce::File ("/tmp/x.wav")),
+               "history append succeeds");
+
+        const auto history = StudentProfiles::readHistory ("_pr_test_student");
+        check (history.size() == 1, "history reads back one entry",
+               "size: " + juce::String (history.size()));
+
+        // Clean up: the test must leave no phantom student behind.
+        StudentProfiles::directory().getChildFile ("_pr_test_student.json")
+                                    .deleteFile();
+        StudentProfiles::directory()
+            .getChildFile ("_pr_test_student.history.jsonl").deleteFile();
+
+        StudentProfile gone;
+        check (! StudentProfiles::load ("_pr_test_student", gone),
+               "cleanup removed the test student");
+    }
+
+    //==========================================================================
+    // The instruction text actually survives the trip to the screen.
+    //
+    // juce::String(const char*) decodes as CharPointer_ASCII and mangles any
+    // byte above 127 — silently, in Release. The prose in ExerciseLibrary is
+    // full of em dashes, so every instruction the app displayed was cut off at
+    // the first one. Nothing failed; the words just were not there.
+    //
+    // These checks are about the ACCESSORS, not the table: they are what the
+    // app calls, and the fix belongs in them so a new exercise written with a
+    // proper dash in it does not silently lose half its instruction.
+    {
+        int withDashes = 0;
+
+        for (const auto& def : ExerciseLibrary::getAll())
+        {
+            const auto name    = ExerciseLibrary::getName (def.kind);
+            const auto purpose = ExerciseLibrary::getPurpose (def.kind);
+            const auto howTo   = ExerciseLibrary::getHowTo (def.kind);
+
+            // The mangled form of a UTF-8 lead byte read as Latin-1. If this
+            // appears, the ASCII constructor is back.
+            for (const auto& text : { name, purpose, howTo })
+            {
+                check (! text.containsChar (juce::juce_wchar (0x00e2)),
+                       "exercise text is not mojibake: " + juce::String (def.name),
+                       text.substring (0, 60));
+
+                check (text.isNotEmpty(),
+                       "exercise text is present: " + juce::String (def.name));
+            }
+
+            // The whole instruction arrives, not just the part before the dash.
+            check (howTo.length() >= 80,
+                   "how-to is a whole instruction: " + juce::String (def.name),
+                   juce::String (howTo.length()) + " chars");
+
+            if (howTo.containsChar (juce::juce_wchar (0x2014)))
+                ++withDashes;
+        }
+
+        // If the table stops using em dashes entirely this check stops proving
+        // anything, so say so rather than passing vacuously.
+        check (withDashes > 0,
+               "at least one how-to still carries a real em dash to decode",
+               juce::String (withDashes) + " of "
+                 + juce::String ((int) ExerciseLibrary::getAll().size()));
+    }
+
+    //==========================================================================
+    // The diagram: the exercise as a picture, derived from its own chart.
+    //
+    // The value of deriving it is that it cannot go stale — and the cost is that
+    // a derivation bug produces a picture that is confidently wrong rather than
+    // obviously missing. A fretboard diagram showing the right notes in the
+    // wrong POSITION is a plausible-looking lie, and the player would learn it.
+    //==========================================================================
+    {
+        for (const auto& def : ExerciseLibrary::getAll())
+        {
+            const auto spec = ExerciseLibrary::makeDefaultSpec (
+                def.kind, Instruments::get (def.instrument).defaultRootMidi,
+                90, ExerciseLibrary::kMediumSeconds);
+
+            juce::String error;
+            auto chart = ExerciseLibrary::buildChart (spec, error);
+
+            if (chart == nullptr)
+            {
+                check (false, "diagram: its exercise builds at all: "
+                                + juce::String (def.name), error);
+                continue;
+            }
+
+            const auto d = Diagrams::build (*chart, spec);
+
+            check (! d.isEmpty(),
+                   "diagram: every exercise produces one: " + juce::String (def.name));
+
+            // ONE REPETITION. The whole point of the picture is the shape you
+            // repeat; drawn in full, the interval drill is eighty cells that
+            // answer nothing.
+            check ((int) d.steps.size() <= Diagrams::kMaxSteps,
+                   "diagram: is one repetition, not the whole exercise: "
+                     + juce::String (def.name),
+                   juce::String ((int) d.steps.size()) + " steps vs "
+                     + juce::String ((int) chart->getNotes().size()) + " chart notes");
+
+            check (d.noteCount() > 0,
+                   "diagram: has at least one note in it: " + juce::String (def.name));
+
+            switch (Diagrams::kindFor (def.instrument))
+            {
+                case DiagramKind::fretboard:
+                {
+                    // A pitch is playable at up to six places on a guitar and
+                    // only one set of them is "in position". Every dot inside a
+                    // five-fret window is what makes the picture the exercise
+                    // rather than merely the right notes.
+                    bool inPosition = true;
+                    int  badFinger = -1;
+
+                    for (const auto& f : d.frets)
+                    {
+                        if (f.fret != 0 && (f.fret < d.firstFret
+                                              || f.fret >= d.firstFret + d.fretSpan))
+                            inPosition = false;
+
+                        if (f.finger < 0 || f.finger > 4)
+                            badFinger = f.finger;
+
+                        // An open string has no finger on it, by definition.
+                        if (f.fret == 0 && f.finger != 0)
+                            badFinger = f.finger;
+                    }
+
+                    check (! d.frets.empty(),
+                           "diagram: the fretboard has dots on it: " + juce::String (def.name));
+
+                    check (inPosition,
+                           "diagram: every dot is inside one hand position: "
+                             + juce::String (def.name),
+                           "first fret " + juce::String (d.firstFret));
+
+                    check (badFinger < 0,
+                           "diagram: no dot claims a fifth finger: " + juce::String (def.name),
+                           "finger " + juce::String (badFinger));
+
+                    // And the dots are the notes: a diagram of the right shape
+                    // on the wrong pitches is the worst of both.
+                    bool pitchesMatch = true;
+
+                    for (const auto& f : d.frets)
+                        if (f.midi != d.openStrings[(size_t) f.stringIndex] + f.fret)
+                            pitchesMatch = false;
+
+                    check (pitchesMatch,
+                           "diagram: each dot's string and fret really sound its note: "
+                             + juce::String (def.name));
+                    break;
+                }
+
+                case DiagramKind::keyboard:
+                {
+                    check (! d.litKeys.empty(),
+                           "diagram: the keyboard has keys lit: " + juce::String (def.name));
+
+                    // Whole octaves, or it is not a keyboard anybody has seen.
+                    check (d.lowestKeyMidi % 12 == 0,
+                           "diagram: the keyboard starts on a C: " + juce::String (def.name),
+                           juce::String (d.lowestKeyMidi));
+
+                    check ((d.highestKeyMidi - d.lowestKeyMidi + 1) % 12 == 0,
+                           "diagram: the keyboard is whole octaves: " + juce::String (def.name),
+                           juce::String (d.highestKeyMidi - d.lowestKeyMidi + 1) + " keys");
+
+                    bool allInRange = true;
+
+                    for (const auto k : d.litKeys)
+                        if (k < d.lowestKeyMidi || k > d.highestKeyMidi)
+                            allInRange = false;
+
+                    check (allInRange,
+                           "diagram: every lit key is on the drawn keyboard: "
+                             + juce::String (def.name));
+                    break;
+                }
+
+                case DiagramKind::contour:
+                    check (d.highestMidi >= d.lowestMidi,
+                           "diagram: the contour has a range: " + juce::String (def.name));
+                    break;
+
+                case DiagramKind::none:
+                    // Drums. The sticking IS the picture, so the strip has to
+                    // carry the labels — an unlabelled row of cells would be a
+                    // rudiment with the rudiment taken out.
+                    if (! Instruments::get (def.instrument).pitched)
+                    {
+                        bool labelled = true, accented = false;
+
+                        for (const auto& step : d.steps)
+                        {
+                            if (! step.rest && step.label.isEmpty())
+                                labelled = false;
+
+                            if (step.accent)
+                                accented = true;
+                        }
+
+                        check (labelled,
+                               "diagram: every drum hit says which hand: "
+                                 + juce::String (def.name));
+
+                        check (accented,
+                               "diagram: the drum strip marks the group of four: "
+                                 + juce::String (def.name));
+                    }
+                    break;
+            }
+        }
+    }
+
+    //==========================================================================
+    // Fret positions, directly.
+    //==========================================================================
+    {
+        const auto& guitar = Diagrams::guitarTuning();
+
+        // A chromatic run of four, which is the spider walk. It has to land as
+        // four adjacent frets on ONE string rather than scattered across the
+        // neck, or the picture describes a different exercise.
+        int firstFret = 0;
+        const auto walk = Diagrams::fretPositionsFor ({ 60, 61, 62, 63 }, guitar, 5, firstFret);
+
+        check (walk.size() == 4, "frets: a four-note chromatic run places every note",
+               juce::String ((int) walk.size()));
+
+        if (walk.size() == 4)
+        {
+            int lowest = 99, highest = -1;
+            bool oneString = true;
+
+            for (const auto& f : walk)
+            {
+                lowest  = juce::jmin (lowest, f.fret);
+                highest = juce::jmax (highest, f.fret);
+
+                if (f.stringIndex != walk.front().stringIndex)
+                    oneString = false;
+            }
+
+            check (highest - lowest <= 4,
+                   "frets: a chromatic four sits inside one hand position",
+                   "frets " + juce::String (lowest) + "-" + juce::String (highest));
+
+            // ON ONE STRING. This is the check the first version of this file
+            // did NOT have, and its absence let a genuinely wrong diagram pass:
+            // the spider walk came out scattered over the A, D and G strings,
+            // every dot dutifully inside the five-fret window and the picture
+            // describing an exercise nobody asked for. "In position" is not the
+            // same claim as "in one place", and only the drawing showed it.
+            check (oneString,
+                   "frets: four adjacent chromatic frets stay on ONE string",
+                   "strings " + juce::String (walk[0].stringIndex)
+                     + juce::String (walk[1].stringIndex)
+                     + juce::String (walk[2].stringIndex)
+                     + juce::String (walk[3].stringIndex));
+        }
+
+        // And the same claim about the exercise the rule exists for, generated
+        // rather than hand-written: the spider walk at its own default root.
+        {
+            const auto spec = ExerciseLibrary::makeDefaultSpec (
+                ExerciseSpec::Kind::spiderWalk,
+                Instruments::get (InstrumentId::guitar).defaultRootMidi, 90);
+
+            juce::String err;
+
+            if (auto walkChart = ExerciseLibrary::buildChart (spec, err))
+            {
+                const auto d = Diagrams::build (*walkChart, spec);
+
+                bool oneString = ! d.frets.empty();
+
+                for (const auto& f : d.frets)
+                    if (f.stringIndex != d.frets.front().stringIndex)
+                        oneString = false;
+
+                check (oneString,
+                       "frets: the generated spider walk is four frets on one string",
+                       juce::String ((int) d.frets.size()) + " dots");
+            }
+        }
+
+        // The pentatonic box is the OPPOSITE claim, and the rule has to serve
+        // both: two octaves cannot fit on one string inside a hand position, so
+        // this one must spread across the neck.
+        {
+            const auto spec = ExerciseLibrary::makeDefaultSpec (
+                ExerciseSpec::Kind::pentatonicBoxRun,
+                Instruments::get (InstrumentId::guitar).defaultRootMidi, 90);
+
+            juce::String err;
+
+            if (auto boxChart = ExerciseLibrary::buildChart (spec, err))
+            {
+                const auto d = Diagrams::build (*boxChart, spec);
+
+                std::vector<bool> used (d.openStrings.size(), false);
+
+                for (const auto& f : d.frets)
+                    if (f.stringIndex >= 0 && f.stringIndex < (int) used.size())
+                        used[(size_t) f.stringIndex] = true;
+
+                const auto count = (int) std::count (used.begin(), used.end(), true);
+
+                check (count >= 3,
+                       "frets: the pentatonic box really is a box, not a climb",
+                       juce::String (count) + " strings used");
+            }
+        }
+
+        // An open low E belongs at the NUT, not at the first fret: fret 0 is
+        // available from every window, and a diagram that pushed it to fret 1
+        // would be telling the player to fret a string they should let ring.
+        int openFirst = 0;
+        const auto open = Diagrams::fretPositionsFor ({ 40 }, guitar, 5, openFirst);
+
+        check (open.size() == 1 && open.front().fret == 0,
+               "frets: an open string is drawn open",
+               open.empty() ? juce::String ("none") : juce::String (open.front().fret));
+
+        // Below the lowest string there is no picture to draw, and a fretboard
+        // with no dots on it is worse than no fretboard.
+        int lowFirst = 0;
+        check (Diagrams::fretPositionsFor ({ 24 }, guitar, 5, lowFirst).empty(),
+               "frets: a pitch below the instrument produces no diagram");
+
+        // The bass has four strings and its own tuning; the same call must not
+        // quietly use the guitar's.
+        int bassFirst = 0;
+        const auto bass = Diagrams::fretPositionsFor ({ 28, 30, 32, 33 },
+                                                      Diagrams::bassTuning(), 5, bassFirst);
+
+        check (bass.size() == 4, "frets: the bass tuning places a bass line",
+               juce::String ((int) bass.size()));
+
+        bool onBassStrings = true;
+
+        for (const auto& f : bass)
+            if (f.stringIndex < 0 || f.stringIndex >= (int) Diagrams::bassTuning().size())
+                onBassStrings = false;
+
+        check (onBassStrings, "frets: bass dots land on strings a bass has");
+    }
+
+    //==========================================================================
+    // What the instructions sound like.
+    //
+    // The prose is written to be READ. Handed to a synthesiser unchanged, "1-2-3"
+    // is read as arithmetic and an em dash is mumbled, so the one exercise whose
+    // name IS its pattern comes out as a subtraction.
+    //==========================================================================
+    {
+        const auto spoken = ExerciseSpeech::toSpokenForm (
+            juce::String::fromUTF8 ("Sing do-re-mi — the 1-2-3-2-1 shape."));
+
+        check (! spoken.contains ("1-2-3"),
+               "speech: digit runs are separated so they are not read as subtraction",
+               spoken);
+
+        check (spoken.contains ("do-re-mi"),
+               "speech: hyphenated WORDS are left alone", spoken);
+
+        check (! spoken.containsChar (juce::juce_wchar (0x2014)),
+               "speech: the em dash becomes a pause a synthesiser understands", spoken);
+
+        check (! ExerciseSpeech::toSpokenForm ("Play it. Click anywhere to close.")
+                    .contains ("Click anywhere"),
+               "speech: the on-screen affordance is not part of the instruction");
+
+        // Every real instruction survives the transform with something to say.
+        bool allSpeakable = true;
+
+        for (const auto& def : ExerciseLibrary::getAll())
+            if (ExerciseSpeech::toSpokenForm (ExerciseLibrary::getHowTo (def.kind)).length() < 40)
+                allSpeakable = false;
+
+        check (allSpeakable, "speech: every how-to still says something out loud");
     }
 
     //==========================================================================

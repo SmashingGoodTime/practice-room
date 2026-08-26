@@ -66,20 +66,28 @@ struct ExerciseSpec
         pentatonicBoxRun,   ///< two octaves of minor pentatonic, box position
         spiderWalk,         ///< 1-2-3-4 chromatic, shifting up a tone each pass
         powerRiff,          ///< root-root-5th-octave gallop, the riff skeleton
+        boogieRiff,         ///< root-5th-6th-b7th shuffle, the blues engine
+        guitarArpeggio,     ///< 1-3-5-8 broken chord, transposing up a tone
 
         //== Bass ==============================================================
         bassOctaveRiff,     ///< root-octave-fifth groove figure
         walkingBass,        ///< 1-3-5-6 quarters, climbing a fourth each pass
+        rootFifthBass,      ///< root-root-fifth-fifth, the country/rock engine
+        bassDescendingLine, ///< 1-b7-6-5 quarters, the descending tetrachord
 
         //== Piano =============================================================
         albertiFigure,      ///< 1-5-3-5 broken-chord accompaniment
         scaleInThirds,      ///< the classic third-sequence diatonic run
+        fiveFingerRun,      ///< 1-2-3-4-5-4-3-2 in one hand position
+        pianoArpeggio,      ///< two octaves of 1-3-5 broken chord, even eighths
 
         //== Drums (rhythm-only: onset-detected, unpitched) ====================
         singleStrokeRoll,   ///< R L R L, even eighths
         doubleStrokeRoll,   ///< RR LL RR LL, the bounce builder
         paradiddle,         ///< RLRR LRLL — the rudiment everything borrows from
-        rockBeat            ///< kick/snare/hat line as a single playable lane
+        rockBeat,           ///< kick/snare/hat line as a single playable lane
+        tripletRoll,        ///< R L R L triplets, even thirds of the beat
+        funkBeat            ///< sixteenth-note groove, kick displaced off 3
     };
 
     Kind kind = Kind::majorScale;
@@ -109,11 +117,17 @@ struct ExerciseSpec
     /** Intervals descend from the root instead of ascending. */
     bool descending = false;
 
-    /** Solfege ("do re mi") versus note names ("C D E") in the lyric strip.
-        Solfege is the default because it is what a warm-up is actually sung on,
-        and because it is transposition-invariant — the syllables do not change
-        when you move the exercise up a tone. */
-    bool useSolfege = true;
+    /** What the lyric strip and the highway syllables are sung ON.
+
+        solfege is the default because it is what a warm-up is actually sung
+        on, and because it is transposition-invariant — the syllables do not
+        change when you move the exercise up a tone. nashville shares that
+        invariance in the camp's own vocabulary: Theory Foundations reads
+        numbers by ear first, so "1 3 5" on the bars IS the theory class.
+        letters ("C D E") is the staff-notation bridge. */
+    enum class LyricNaming { solfege, letters, nashville };
+
+    LyricNaming lyricNaming = LyricNaming::solfege;
 
     /** Beats of RINGING REFERENCE PITCH before the count-in clicks start.
 

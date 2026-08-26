@@ -115,6 +115,15 @@ void PitchLaneComponent::setTargetNote (int midiNote) noexcept
     repaint();
 }
 
+void PitchLaneComponent::setGutterLabelsVisible (bool shouldShow) noexcept
+{
+    if (gutterLabels == shouldShow)
+        return;
+
+    gutterLabels = shouldShow;
+    grid.repaint();
+}
+
 void PitchLaneComponent::setFreeSing (bool shouldFreeSing) noexcept
 {
     if (shouldFreeSing == freeSing)
@@ -335,9 +344,21 @@ void PitchLaneComponent::GridLayer::paint (juce::Graphics& g)
         g.setColour (isC ? t.gridLineOctave : t.gridLine);
         g.fillRect (0.0f, y - th * 0.5f, w, th);
 
+        if (! owner.gutterLabels)
+            continue;
+
+        // CLAMPED INTO THE COMPONENT. The label box is centred on the grid line,
+        // so the topmost and bottommost rows in view put half of it outside the
+        // lane and it came out sliced through the middle — the two labels
+        // nearest the edges being the two most likely to be looked at while the
+        // voice is drifting out of the visible range.
+        const auto boxH = t.gridLabelHeightPx * 2.0f;
+        const auto top  = juce::jlimit (0.0f, juce::jmax (0.0f, (float) getHeight() - boxH),
+                                        y - t.gridLabelHeightPx);
+
         g.setColour (t.gridLabel);
         g.drawText (owner.noteNames[(size_t) m],
-                    juce::Rectangle<float> (w - 46.0f, y - t.gridLabelHeightPx, 42.0f, t.gridLabelHeightPx * 2.0f),
+                    juce::Rectangle<float> (w - 46.0f, top, 42.0f, boxH),
                     juce::Justification::centredRight,
                     false);
     }
