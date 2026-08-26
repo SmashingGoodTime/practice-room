@@ -4,7 +4,90 @@
 **Target:** Windows 11 Home, UAD Apollo Twin X (Thunderbolt), solo developer.
 **Date:** 2026-08-01, revised 2026-08-06 (VST3 dropped — see below), revised
 2026-08-24 (multi-instrument expansion — see below), revised 2026-08-25 (full
-rename to Practice Room, no migration from Vocal Trainer — see below).
+rename to Practice Room, no migration from Vocal Trainer — see below), revised
+2026-08-26 (free-sing target bar, scrollable keyboard, full screen, range result
+screen, spoken instructions removed — see below).
+
+---
+
+> ### 2026-08-26 — THE ROOM, USED FROM ACROSS THE ROOM
+>
+> Five changes, and four of them come from the same observation: this app is
+> operated standing up, from several feet away, with both hands busy.
+>
+> * **Full screen (F11, or the overflow menu; Escape leaves).** The standalone
+>   wrapper builds its window with a minimise button and a close button and no
+>   maximise box, so there was no way to reach it at all. `juce::Desktop`'s
+>   kiosk mode rather than `ResizableWindow::setFullScreen`, which on X11 is a
+>   maximise and leaves the title bar where it is; kiosk mode makes
+>   `DocumentWindow` drop its title bar and border, so the editor gets the
+>   whole display. The shortcut is registered as a `KeyListener` on the
+>   TOP-LEVEL WINDOW, not on the editor: JUCE walks UP from the focused
+>   component, and the app opens with focus on nothing at all, so an editor
+>   that only listened to itself would never hear the key. The footer says how
+>   to get out for as long as there is no title bar to close.
+>
+>   **On Linux, kiosk mode is a one-way door and the app has to prise it open.**
+>   `Desktop::setKioskComponent` on X11 does nothing but resize the component to
+>   the display. Most window managers then apply `_NET_WM_STATE_FULLSCREEN`
+>   themselves to a display-sized undecorated window — which is why entering
+>   looked flawless — and while that state is set the WM refuses every resize
+>   request. JUCE never clears it: the one place that would
+>   (`XWindowSystem::setBounds`) guards on `peer->isFullScreen()`, and
+>   `LinuxComponentPeer::forceSetBoundsPhysical` assigns that flag before making
+>   the call, so the branch is unreachable. Measured, not deduced: the window
+>   ignored `XMoveResizeWindow` and `wmctrl -e` alike and snapped back to its old
+>   geometry the instant `wmctrl -b remove,fullscreen` was run by hand. So the
+>   app sends the `_NET_WM_STATE` message itself, in both directions
+>   (`src/app/NativeFullScreen.cpp` — X11 through `dlopen`, no link dependency,
+>   no JUCE headers in the file because Xlib redefines `KeyPress`). Requesting it
+>   on the way IN is not redundant either: on a window manager without that
+>   heuristic, kiosk mode alone leaves panels drawn over a merely display-sized
+>   window.
+>
+> * **A target bar in free sing, put there by clicking a piano key.** Free sing
+>   has no target by construction — that is what free sing means — but the
+>   question that follows "what does that note sound like?" is always "did I
+>   actually sing it?", and answering it meant leaving free play and hunting
+>   the same note down in the Target box. A clicked key now pins a bar drawn by
+>   exactly the chart-mode code, so its height is still 2 × `tFullCents`;
+>   clicking the same key again takes it away. It does NOT fold the trace or
+>   the cents readout onto itself — free sing stays a chromatic tuner, and the
+>   two answers agree exactly where it matters, because a trace inside the bar
+>   is by definition within `tFullCents` of the pinned note.
+>
+> * **The keyboard scrolls.** The wheel moves the LANE's view range and the
+>   keyboard follows, because the keyboard is a view over that range and
+>   moving it on its own would put a key and the row it names on different
+>   pixels. A scrolled view stops auto-following the voice, and starts again on
+>   exactly one condition: the singer sings something the scrolled window
+>   cannot show. Anything stricter snaps back while the hand is still on the
+>   wheel; anything looser loses the trace.
+>
+> * **The range finder ends on a result screen** (`RangeResultOverlayComponent`)
+>   rather than one line in the footer that `updateFooter()` overwrote at 12 Hz.
+>   It names the **voice type** the measured range most resembles, against a
+>   chart of all six on one pitch axis. The match is on the range's MIDDLE:
+>   every canonical range in the table is two octaves wide, so minimising
+>   endpoint error is degenerate — a plateau anywhere the measured range sits
+>   inside the canonical one — and a comfortable range is narrower than a
+>   canonical one by an unknown per-singer amount that biases both endpoints
+>   the same way. The centre carries neither problem. Near-equidistant matches
+>   name both types, and the screen frames the answer as a resemblance: real
+>   classification turns on tessitura, timbre and the passaggio, and telling a
+>   fifteen-year-old flatly that they are a bass is worse than not answering.
+>
+> * **Two beats between exercise repetitions, not one.** A single beat is
+>   833 ms at 72 bpm to hear how the pass went, breathe, and be in position for
+>   the next entry — so the entry gets cracked and the drill teaches the panic
+>   rather than the shape. Rests that are part of a FIGURE (the push in the
+>   bass octave riff, the gaps between drum hits) are untouched, and the long
+>   tone keeps its own four-beat breath. `beatsPerRepetition()` is measured off
+>   the pattern, so the length presets absorb this automatically.
+>
+> * **The spoken instructions are gone.** See section 7 — the synthesiser
+>   talked over the pitch reference, was absent on any machine without a speech
+>   service, and was slower than reading. `ExerciseSpeech` is deleted.
 
 ---
 
@@ -93,7 +176,7 @@ rename to Practice Room, no migration from Vocal Trainer — see below).
 > * Every generated exercise now ships plain-words playing instructions
 >   (fingering/sticking/breathing), shown once when the exercise is first
 >   loaded and reachable from the overflow menu ("How to play this exercise") —
->   **as a diagram, as words, and read aloud.** See section 7, "Instructions".
+>   **as a diagram and as words.** See section 7, "Instructions".
 >   The diagram is DERIVED FROM THE EXERCISE'S OWN CHART: a fretboard box for
 >   guitar/bass, the lit keys for piano, the melodic contour for voice, and the
 >   sticking strip for drums.
@@ -1185,23 +1268,14 @@ the rendered PNG showed it. *"In position" is not the same claim as "in one
 place."* Both claims are now asserted, on generated exercises rather than
 hand-written note lists.
 
-**Speech uses the operating system's voice.** `spd-say` (speech-dispatcher) or
-`espeak-ng` on Linux, `say` on macOS, PowerShell's `System.Speech` on Windows.
-Piper and friends are better voices and every one costs a dependency in the
-shipped binary, a 20-60 MB model, and a THIRD-PARTY.md entry — to read four
-sentences the person has already chosen a voice and a rate for. Where none is
-found the button is simply absent, and nothing anywhere is speech-only.
-
-The text is prepared before it is spoken (`ExerciseSpeech::toSpokenForm`):
-hyphens **between digits** become spaces, because most voices read "1-2-3" as
-arithmetic and the exercise whose name is its pattern is exactly the one that
-matters; hyphens inside words are left alone; em dashes become commas, which is
-the same pause the page uses and a thing every synthesiser already handles.
-
-Text reaches the synthesiser through `argv` on POSIX and through a temp **file**
-on Windows — never a shell. The prose is not attacker-supplied, but "the input is
-trusted" is the assumption that stops being true the day somebody makes the
-instructions editable.
+**The instructions are not read aloud.** An earlier build spoke them through
+whatever synthesiser the machine already had — `spd-say`/`espeak-ng` on Linux,
+`say` on macOS, PowerShell's `System.Speech` on Windows. It went: the voice
+arrives over the top of a pitch reference the singer is trying to hear, it is
+absent on any machine without a speech service so it could never be relied on,
+and a robot reading four sentences is slower than reading them. The picture and
+the prose carry the instruction; both are silent, and silence is what a room
+being listened to by a pitch detector wants.
 
 **The bar's drawn height IS the full-credit window.** This is the single highest-value visual decision in the whole design. Performous does it (`barHeight() { return 2.0 * thresholdForFullScore(); }`) and Harmonix patented it ("the note tubes become 'fatter' or 'skinnier' the easier or harder the game is set to"). It removes any need for a cents readout during the take, because *inside the bar* means *full points* with zero cognitive translation.
 

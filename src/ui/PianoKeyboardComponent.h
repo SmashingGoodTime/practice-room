@@ -81,6 +81,13 @@ public:
         down the keyboard plays a glissando rather than one note. */
     std::function<void (int)> onKeyPressed;
 
+    /** Wheel over the keyboard, in whole semitones — positive is upward in
+        pitch. The keyboard does NOT move itself: it shows the view range it is
+        handed, and the lane beside it owns that range. Anything else and the
+        two would be free to disagree about which row a key names, which is the
+        one thing this component exists not to do. */
+    std::function<void (int)> onScroll;
+
     void applyTheme();
 
     //==========================================================================
@@ -98,6 +105,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     //==========================================================================
@@ -148,6 +156,11 @@ private:
     float sungMidi = std::numeric_limits<float>::quiet_NaN();
     int   hoverMidi = -1;
     int   pressedMidi = -1;
+
+    /** Wheel deltas summed until they add up to a whole semitone. A trackpad
+        sends a stream of small values and a wheel sends one large one; rounding
+        per event would ignore the first and jump an octave on the second. */
+    float scrollAccumulator = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PianoKeyboardComponent)
 };

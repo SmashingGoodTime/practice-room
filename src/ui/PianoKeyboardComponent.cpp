@@ -17,6 +17,19 @@ namespace
 
     /** A pathological zoom must not try to draw a thousand keys. */
     constexpr int kMaxKeys = 128;
+
+    /** Wheel sensitivity: accumulated delta per semitone of scroll.
+
+        A notch is a JUCE wheel delta of ~0.20 on X11 and ~0.23 on Windows, so
+        5x lands a notch in the region of one to two keys — measured at roughly
+        two on the machine this was written on, where a notch evidently carries
+        more than the nominal delta.
+
+        That range is the point rather than an exact ratio: below one key per
+        notch the wheel feels broken beside a keyboard drawn one key per
+        semitone, and much above two it skips past the note you were reaching
+        for. Anywhere in between, six notches move a screenful. */
+    constexpr float kScrollPerSemitone = 5.0f;
 }
 
 //==============================================================================
@@ -345,6 +358,31 @@ void PianoKeyboardComponent::mouseExit (const juce::MouseEvent&)
 
     hoverMidi = -1;
     repaint();
+}
+
+void PianoKeyboardComponent::mouseWheelMove (const juce::MouseEvent& e,
+                                             const juce::MouseWheelDetails& wheel)
+{
+    if (onScroll == nullptr || juce::approximatelyEqual (wheel.deltaY, 0.0f))
+    {
+        // Handed straight back up rather than swallowed: a keyboard that eats
+        // the wheel and does nothing with it is a dead patch in the window.
+        juce::Component::mouseWheelMove (e, wheel);
+        return;
+    }
+
+    scrollAccumulator += (wheel.isReversed ? -wheel.deltaY : wheel.deltaY)
+                           * kScrollPerSemitone;
+
+    // Wheel UP is up in pitch, which on a vertical keyboard is towards the top
+    // of the screen — the direction the keys themselves are already going.
+    const auto steps = (int) scrollAccumulator;
+
+    if (steps == 0)
+        return;
+
+    scrollAccumulator -= (float) steps;
+    onScroll (steps);
 }
 
 } // namespace pr

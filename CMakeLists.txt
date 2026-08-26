@@ -78,7 +78,9 @@ target_sources(PracticeRoom PRIVATE
     src/MainComponent.cpp
     src/app/AppSettings.cpp
     src/app/Instrument.cpp
+    src/app/NativeFullScreen.cpp
     src/app/StudentProfile.cpp
+    src/app/VoiceType.cpp
     src/dsp/AnalysisChain.cpp
     src/audio/BackingPlayer.cpp
     src/audio/ReferenceTone.cpp
@@ -87,7 +89,6 @@ target_sources(PracticeRoom PRIVATE
     src/chart/ChartWriter.cpp
     src/exercise/ExerciseLibrary.cpp
     src/exercise/ExerciseDiagram.cpp
-    src/exercise/ExerciseSpeech.cpp
     src/exercise/ExerciseAudio.cpp
     src/score/TakeScorer.cpp
     src/import/SongImporter.cpp
@@ -101,6 +102,7 @@ target_sources(PracticeRoom PRIVATE
     src/ui/ImportOverlayComponent.cpp
     src/ui/LyricStripComponent.cpp
     src/ui/ReviewOverlayComponent.cpp
+    src/ui/RangeResultOverlayComponent.cpp
     src/ui/StudentPickerOverlayComponent.cpp
     src/ui/ChartEditPanelComponent.cpp)
 
@@ -246,10 +248,10 @@ if (PR_BUILD_TESTS)
         tests/test_instruments.cpp
         src/app/Instrument.cpp
         src/app/StudentProfile.cpp
+        src/app/VoiceType.cpp
         src/chart/Chart.cpp
         src/exercise/ExerciseDiagram.cpp
-        src/exercise/ExerciseSpeech.cpp
-        src/exercise/ExerciseLibrary.cpp)
+            src/exercise/ExerciseLibrary.cpp)
 
     target_include_directories(pr_instrument_tests PRIVATE src)
 
@@ -311,6 +313,7 @@ if (PR_BUILD_TESTS)
         tests/test_render.cpp
         src/app/AppSettings.cpp         # library-root detection is tested here too
         src/app/Instrument.cpp          # AppSettings persists the instrument name
+        src/app/VoiceType.cpp           # the range result screen names a voice type
         src/chart/Chart.cpp
         src/import/SongImporter.cpp
         src/score/TakeScorer.cpp        # the highway reads NoteScores to recolour notes
@@ -322,6 +325,8 @@ if (PR_BUILD_TESTS)
         src/ui/ImportOverlayComponent.cpp
         src/ui/NoteHighwayComponent.cpp
         src/ui/PianoKeyboardComponent.cpp
+        src/ui/PitchLaneComponent.cpp
+        src/ui/RangeResultOverlayComponent.cpp
         src/ui/TransportBarComponent.cpp)
 
     target_include_directories(pr_render_tests PRIVATE src)
@@ -334,6 +339,7 @@ if (PR_BUILD_TESTS)
     target_link_libraries(pr_render_tests
         PRIVATE
             juce::juce_gui_basics
+            juce::juce_audio_basics   # PitchLaneComponent names notes with MidiMessage
         PUBLIC
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)

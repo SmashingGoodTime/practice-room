@@ -89,6 +89,41 @@ public:
     void setFreeSing (bool shouldFreeSing) noexcept;
     void setTolerances (float tFullCents, float tZeroCents) noexcept;
 
+    /** The note a free-singer has asked to aim at, or -1 for none.
+
+        FREE SING HAS NO TARGET BY CONSTRUCTION — that is what free sing means —
+        but "give me something to aim at without leaving free play" is the most
+        common thing anyone wants from it. You click a key on the reference
+        keyboard to hear a note, and the very next question is always whether
+        you actually sang it; until now the answer was "turn Free Play off, then
+        find that note again in the Target box".
+
+        So a clicked key PINS a bar, drawn by exactly the code that draws the
+        chart-mode bar and carrying exactly the same meaning: its height is
+        2 * tFullCents, so inside the bar is in tune. Clicking the same key
+        again takes it away.
+
+        What it deliberately does NOT do is fold the trace or the cents readout
+        onto itself. Free sing stays a chromatic tuner — the colour says "in
+        tune with SOME note", the geometry says which one — and the two agree
+        exactly where it matters, because a trace inside the bar is by
+        definition within tFullCents of the pinned note. */
+    void setFreeSingTarget (int midiNote) noexcept;
+    int  getFreeSingTarget() const noexcept { return freeSingTargetMidi; }
+
+    /** Moves the visible pitch window by whole semitones and PINS it there,
+        suspending the free-sing auto-follow (see updateLaneCentre).
+
+        The pin releases itself on exactly one condition: the singer sings
+        something the scrolled window cannot show. Anything stricter snaps the
+        view back while the hand is still on the wheel; anything looser leaves a
+        lane that quietly stopped following the voice and a singer wondering
+        where their trace went.
+
+        No-op outside free sing: with a chart loaded the view belongs to the
+        chart, and a scrolled-away highway is a highway you cannot sing from. */
+    void scrollView (int semitones) noexcept;
+
     /** Show or hide the note names down the right-hand gutter.
 
         THE SAME SWITCH THE HIGHWAY ALREADY HAD, for the same reason. Free play
@@ -117,8 +152,9 @@ public:
     float getViewLowMidi()  const noexcept { return laneCentreMidi - semitonesVisible * 0.5f; }
     float getViewHighMidi() const noexcept { return laneCentreMidi + semitonesVisible * 0.5f; }
 
-    /** The note being aimed at, or -1 in Free Sing where there is not one. */
-    int getTargetNote() const noexcept { return freeSing ? -1 : targetMidi; }
+    /** The note being aimed at: the chart's in chart mode, the pinned key in
+        free sing, and -1 in free sing with nothing pinned. */
+    int getTargetNote() const noexcept { return freeSing ? freeSingTargetMidi : targetMidi; }
 
     //==========================================================================
     void paint (juce::Graphics&) override;
@@ -192,8 +228,12 @@ private:
 
     // --- state ----------------------------------------------------------
     int   targetMidi       = 60;
+    int   freeSingTargetMidi = -1;   // -1 == nothing pinned
     bool  gutterLabels     = true;
     bool  freeSing         = true;
+
+    /** True while the view has been scrolled by hand and auto-follow is off. */
+    bool  viewPinned       = false;
     float tFullCents       = 25.0f;
     float tZeroCents       = 100.0f;
     float laneCentreMidi   = 60.0f;   // always a whole semitone

@@ -18,7 +18,9 @@
       - drum charts carry no pitch reference beats and label their hits with
         hand/voice letters rather than note names;
       - the onset detector fires once per synthetic strike, not per sample of
-        ringing tail (this is the property the whole rhythm-only mode rides on).
+        ringing tail (this is the property the whole rhythm-only mode rides on);
+      - a measured range is matched to the voice type a teacher would name, and
+        an unmeasurable one is refused rather than guessed at.
 
     ==========================================================================
 */
@@ -35,9 +37,9 @@
 #include "dsp/OnsetDetector.h"
 #include "exercise/ExerciseDiagram.h"
 #include "exercise/ExerciseLibrary.h"
-#include "exercise/ExerciseSpeech.h"
 #include "ui/NoteNaming.h"
 #include "app/StudentProfile.h"
+#include "app/VoiceType.h"
 
 namespace pr
 {
@@ -700,38 +702,79 @@ int main()
     }
 
     //==========================================================================
-    // What the instructions sound like.
+    // Voice type from a measured range.
     //
-    // The prose is written to be READ. Handed to a synthesiser unchanged, "1-2-3"
-    // is read as arithmetic and an em dash is mumbled, so the one exercise whose
-    // name IS its pattern comes out as a subtraction.
+    // The screen this feeds tells a fifteen-year-old what kind of singer they
+    // are, so the two things worth asserting are that the obvious cases come
+    // out right and that the un-obvious ones ADMIT IT rather than picking a
+    // side. See VoiceType.h for why the match is on the centre.
     //==========================================================================
     {
-        const auto spoken = ExerciseSpeech::toSpokenForm (
-            juce::String::fromUTF8 ("Sing do-re-mi — the 1-2-3-2-1 shape."));
+        // Textbook ranges, straight off the table: each must name itself.
+        for (int i = 0; i < VoiceTypes::kCount; ++i)
+        {
+            const auto& info = VoiceTypes::all()[i];
+            const auto  m    = VoiceTypes::classify (info.lowMidi, info.highMidi);
 
-        check (! spoken.contains ("1-2-3"),
-               "speech: digit runs are separated so they are not read as subtraction",
-               spoken);
+            check (m.valid && m.best == info.id,
+                   juce::String ("voice type: ") + info.name + " matches its own range",
+                   VoiceTypes::describe (m));
+        }
 
-        check (spoken.contains ("do-re-mi"),
-               "speech: hyphenated WORDS are left alone", spoken);
+        // A comfortable range is NARROWER than the canonical one, and the whole
+        // reason the match is on the centre is that narrowing must not move the
+        // answer. Squeeze every entry by a fourth at each end and re-ask.
+        bool survivesNarrowing = true;
 
-        check (! spoken.containsChar (juce::juce_wchar (0x2014)),
-               "speech: the em dash becomes a pause a synthesiser understands", spoken);
+        for (int i = 0; i < VoiceTypes::kCount; ++i)
+        {
+            const auto& info = VoiceTypes::all()[i];
 
-        check (! ExerciseSpeech::toSpokenForm ("Play it. Click anywhere to close.")
-                    .contains ("Click anywhere"),
-               "speech: the on-screen affordance is not part of the instruction");
+            if (VoiceTypes::classify (info.lowMidi + 5, info.highMidi - 5).best != info.id)
+                survivesNarrowing = false;
+        }
 
-        // Every real instruction survives the transform with something to say.
-        bool allSpeakable = true;
+        check (survivesNarrowing,
+               "voice type: a comfortable range still names the same type");
 
-        for (const auto& def : ExerciseLibrary::getAll())
-            if (ExerciseSpeech::toSpokenForm (ExerciseLibrary::getHowTo (def.kind)).length() < 40)
-                allSpeakable = false;
+        // Dead between tenor (centre 60) and contralto (65) — the honest answer
+        // names both, and the description says so.
+        {
+            const auto m = VoiceTypes::classify (51, 74);   // centre 62
 
-        check (allSpeakable, "speech: every how-to still says something out loud");
+            check (m.borderline, "voice type: a centre between two types reads as borderline",
+                   VoiceTypes::describe (m));
+
+            check (VoiceTypes::describe (m).contains (","),
+                   "voice type: the borderline description names the neighbour too",
+                   VoiceTypes::describe (m));
+        }
+
+        // A real bass and a real soprano are not borderline anything.
+        check (! VoiceTypes::classify (40, 62).borderline,
+               "voice type: a clear bass is not reported as borderline");
+
+        check (VoiceTypes::classify (62, 84).best == VoiceType::soprano,
+               "voice type: a high range comes out soprano");
+
+        // Half an octave is a measurement that did not finish, and the caller
+        // has to be able to tell.
+        check (VoiceTypes::classify (58, 64).spanIsThin,
+               "voice type: a range under an octave is flagged as thin");
+
+        check (! VoiceTypes::classify (45, 69).spanIsThin,
+               "voice type: two octaves is not flagged as thin");
+
+        // Refused rather than guessed: an unmeasured profile carries zeroes and
+        // an inverted range is a bug upstream. Neither may produce a label.
+        check (! VoiceTypes::classify (0, 0).valid,
+               "voice type: an unmeasured range is refused");
+
+        check (! VoiceTypes::classify (72, 48).valid,
+               "voice type: an inverted range is refused");
+
+        check (VoiceTypes::describe (VoiceTypes::classify (0, 0)).isEmpty(),
+               "voice type: a refused match describes itself as nothing");
     }
 
     //==========================================================================

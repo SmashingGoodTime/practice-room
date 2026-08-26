@@ -33,12 +33,12 @@
 #include "AudioEngine.h"
 #include "app/AppSettings.h"
 #include "app/Instrument.h"
+#include "app/NativeFullScreen.h"
 #include "app/StudentProfile.h"
 #include "chart/Chart.h"
 #include "dsp/OneEuroFilter.h"
 #include "exercise/ExerciseDiagram.h"
 #include "exercise/ExerciseLibrary.h"
-#include "exercise/ExerciseSpeech.h"
 #include "import/SongImporter.h"
 #include "score/TakeScorer.h"
 #include "ui/ChartEditPanelComponent.h"
@@ -50,6 +50,7 @@
 #include "ui/PianoKeyboardComponent.h"
 #include "ui/PitchLaneComponent.h"
 #include "ui/PracticeRoomLookAndFeel.h"
+#include "ui/RangeResultOverlayComponent.h"
 #include "ui/ReviewOverlayComponent.h"
 #include "ui/StudentPickerOverlayComponent.h"
 #include "ui/Theme.h"
@@ -59,7 +60,8 @@ namespace pr
 {
 
 class MainComponent final : public juce::AudioProcessorEditor,
-                                 private juce::ChangeListener
+                                 private juce::ChangeListener,
+                                 private juce::KeyListener
 {
 public:
     explicit MainComponent (AudioEngine&);
@@ -68,9 +70,46 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
+    /** Re-registers the full-screen shortcut on whatever window now owns this
+        editor. See attachKeyListener(). */
+    void parentHierarchyChanged() override;
+
 private:
     void onVBlank();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
+    //== Full screen ===========================================================
+    /** THE WHOLE SCREEN, not a maximised window.
+
+        The standalone wrapper builds its window with a minimise button and a
+        close button and nothing else — there is no maximise box to reach for,
+        which is why this had to be added rather than merely allowed. And a
+        maximised window would not be the right answer anyway: this app is used
+        from several feet away, standing up, with an instrument in both hands,
+        and the two centimetres of title bar are two centimetres of highway.
+
+        juce::Desktop's kiosk mode rather than ResizableWindow::setFullScreen:
+        the latter is a maximise on X11 and leaves the title bar and the panel
+        where they are. */
+    bool isFullScreen() const noexcept;
+    void setFullScreen (bool shouldBeFullScreen);
+    void toggleFullScreen() { setFullScreen (! isFullScreen()); }
+
+    /** F11 toggles, Escape leaves. Registered on the TOP-LEVEL WINDOW, not on
+        this component: JUCE delivers a key press to the focused component and
+        walks up from there, and with focus on a slider — or on nothing at all,
+        which is the state the app opens in — that walk never reaches an editor
+        that only listens to itself. */
+    bool keyPressed (const juce::KeyPress&, juce::Component*) override;
+    void attachKeyListener();
+
+    /** The KeyListener overload above HIDES Component::keyPressed(KeyPress),
+        which is a different virtual with the same name. Unhidden explicitly
+        rather than left to the -Woverloaded-virtual warning: a component whose
+        own key handling silently stopped being reachable is a bug that only
+        shows up as a shortcut that used to work. */
+    using juce::Component::keyPressed;
+
     void applyTheme();
     void updateFooter();
 
@@ -184,6 +223,15 @@ private:
     void cancelRangeFinder();
     void layoutRangePanel();
 
+    /** The finder's REVIEW SCREEN, shown the moment both ends are captured.
+
+        The measurement used to land in the footer, one line, alongside the
+        clarity number, overwritten by the next frame — which for the most
+        personal thing the app measures is the wrong place by a wide margin.
+        See RangeResultOverlayComponent.h. */
+    void showRangeResult();
+    void hideRangeResult();
+
     /** Per-estimate step of the capture state machine, driven from the vblank.
         Unvoiced or low-clarity estimates are simply ignored. */
     void updateRangeFinder (float smoothedMidi, float clarity, double streamTime);
@@ -197,24 +245,18 @@ private:
 
     /** "How to play" call-out for the loaded exercise.
 
-        THREE WAYS OF SAYING THE SAME THING, because an instruction only helps
+        TWO WAYS OF SAYING THE SAME THING, because an instruction only helps
         if it arrives in a form you can use at the moment you get it:
 
           - a DIAGRAM of the shape, derived from the exercise's own chart
             (ExerciseDiagram) — the fretboard box, the keys, the sticking;
           - the WORDS, which carry what a picture cannot: why, and what to
-            listen for;
-          - and, where the machine has a voice, the words READ ALOUD, for the
-            two hands already holding an instrument.
+            listen for.
 
         Shown automatically the FIRST time a given exercise is loaded (not on
         tempo/length regenerations), and again from the overflow menu. */
     void showExerciseHowTo();
     void layoutHowToPanel();
-
-    /** Speaks the loaded exercise's instruction, or stops if it is already
-        speaking. No-op where there is no speech service. */
-    void toggleSpokenHowTo();
 
     //== Controls that are not on the toolbar ==================================
     /** The tools that are not part of singing: add a song, edit the chart, open
@@ -329,6 +371,7 @@ private:
     LyricStripComponent lyricStrip { *theme };
     ImportOverlayComponent importOverlay { *theme };
     ReviewOverlayComponent reviewOverlay { *theme };
+    RangeResultOverlayComponent rangeResult { *theme };
     ChartEditPanelComponent editPanel { *theme };
     StudentPickerOverlayComponent studentPicker { *theme };
 
@@ -400,6 +443,15 @@ private:
     bool editMode = false;
 
     juce::File loadedTakeFile;
+
+    /** The window the full-screen shortcut is registered on. A SafePointer
+        because the editor can outlive a reparenting and must not hand a
+        removeKeyListener() to an address that is no longer a component. */
+    juce::Component::SafePointer<juce::Component> keyTarget;
+
+    /** Where the window was before it went full screen. Empty means it never
+        has. */
+    juce::Rectangle<int> windowedBounds;
 
     juce::Label  titleLabel;
 
@@ -487,12 +539,6 @@ private:
     ExerciseDiagramComponent howToDiagram { *theme };
 
     juce::Label      howToTitle;
-    juce::TextButton howToSpeakButton { "Read aloud" };
-
-    /** Owns the speech process. A member rather than a static so it dies with
-        the window — a synthesiser still talking after the app closed would be
-        the app's fault and nobody else's. */
-    ExerciseSpeech speech;
 
     /** Kind of the exercise whose how-to was last shown, as its raw value, so
         picking tempo/length on the SAME exercise does not re-pop the panel at

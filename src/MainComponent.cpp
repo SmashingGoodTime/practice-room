@@ -204,6 +204,17 @@ MainComponent::MainComponent (AudioEngine& p)
 
     addChildComponent (reviewOverlay);
 
+    //--------------------------------------------------------- range result
+    rangeResult.onClose = [this] { hideRangeResult(); };
+
+    rangeResult.onMeasureAgain = [this]
+    {
+        hideRangeResult();
+        beginRangeFinder();
+    };
+
+    addChildComponent (rangeResult);
+
     //---------------------------------------------------------- chart editing
     editPanel.onChartEdited     = [this] { chartEdited(); };
     editPanel.onSelectionChanged = [this] (int noteId) { highway.setSelectedNoteId (noteId); };
@@ -298,19 +309,9 @@ MainComponent::MainComponent (AudioEngine& p)
 
     howToTitle.setJustificationType (juce::Justification::centredLeft);
 
-    howToSpeakButton.onClick = [this] { toggleSpokenHowTo(); };
-
-    // The button only exists where there is something to do the talking. A
-    // control that is present and permanently inert is a standing question
-    // about what you did wrong; describeBackend() puts the answer in the
-    // tooltip for the case where somebody expected it and it is not there.
-    howToSpeakButton.setVisible (ExerciseSpeech::isAvailable());
-    howToSpeakButton.setTooltip (ExerciseSpeech::describeBackend());
-
     howToPanel.addAndMakeVisible (howToTitle);
     howToPanel.addAndMakeVisible (howToDiagram);
     howToPanel.addAndMakeVisible (howToText);
-    howToPanel.addChildComponent (howToSpeakButton);
 
     // Push the remembered level in before anything can be heard.
     pushMonitorLevel();
@@ -455,6 +456,34 @@ MainComponent::MainComponent (AudioEngine& p)
     keyboard.onKeyPressed = [this] (int midi)
     {
         engine.getReferenceTone().strike (midi);
+
+        // AND PIN A BAR THERE. Hearing the note is half the question; the other
+        // half — "was that it?" — needed the singer to leave free play and hunt
+        // the same note down in the Target box, which is three deliberate acts
+        // to answer a question they had while their mouth was already open.
+        //
+        // Clicking the pinned key again clears it, so the gesture that puts the
+        // bar up is the gesture that takes it down and there is no third
+        // control to find.
+        lane.setFreeSingTarget (lane.getFreeSingTarget() == midi ? -1 : midi);
+
+        // The Target box follows, where the key is inside its range. The two
+        // controls name the same thing and there is no reading of "the bar is
+        // on C3 and the Target box says A2" that is not a bug — and it makes
+        // "click the key, then turn Free Play off" leave the bar where it was
+        // instead of throwing it somewhere the singer did not put it.
+        if (midi >= kLowestSelectableNote && midi <= kHighestSelectableNote)
+            if (auto* targetParam = engine.apvts.getParameter (AudioEngine::pidTargetNote))
+                targetParam->setValueNotifyingHost (targetParam->convertTo0to1 ((float) midi));
+    };
+
+    // The keyboard shows the range the LANE is displaying (see the vblank), so a
+    // scroll has to move the lane and let the keyboard follow. Moving the
+    // keyboard on its own would put a key and the row it names on different
+    // pixels, which is the one thing this pair exists not to do.
+    keyboard.onScroll = [this] (int semitones)
+    {
+        lane.scrollView (semitones);
     };
 
     titleLabel.setText ("Free play", juce::dontSendNotification);
@@ -550,6 +579,16 @@ MainComponent::MainComponent (AudioEngine& p)
 MainComponent::~MainComponent()
 {
     vblank = {};                       // stop callbacks before anything is torn down
+
+    // Hand the window back its title bar and its old size. Kiosk mode belongs
+    // to the Desktop, not to this editor, so leaving it set on the way out
+    // would outlive the thing that offered a way back out of it.
+    setFullScreen (false);
+
+    if (auto* old = keyTarget.getComponent())
+        old->removeKeyListener (this);
+
+    keyTarget = nullptr;
 
     // Released here, not left to member order: every child holds a pointer to it
     // and Component's destructor dereferences that pointer.
@@ -662,8 +701,6 @@ void MainComponent::applyTheme()
 
     howToTitle.setColour (juce::Label::textColourId, textColour);
     howToTitle.setFont (juce::Font (juce::FontOptions (t.uiTitleFontPx)));
-    howToSpeakButton.setColour (juce::TextButton::buttonColourId, t.panel);
-    howToSpeakButton.setColour (juce::TextButton::textColourOffId, textColour);
     howToDiagram.repaint();
     latencyDriverButton.setColour  (juce::TextButton::textColourOffId, dimColour);
 
@@ -716,6 +753,7 @@ void MainComponent::applyTheme()
 
     importOverlay.applyTheme();
     reviewOverlay.applyTheme();
+    rangeResult.applyTheme();
     editPanel.applyTheme();
     keyboard.applyTheme();
     transportBar.applyTheme();
@@ -995,6 +1033,7 @@ void MainComponent::resized()
 
     importOverlay.setBounds (overlayArea);
     reviewOverlay.setBounds (overlayArea);
+    rangeResult.setBounds (overlayArea);
     studentPicker.setBounds (getLocalBounds());
 }
 
@@ -1282,6 +1321,15 @@ void MainComponent::updateFooter()
     if (r.voiced && r.octaveOffset != 0)
         text << "   |   " << (r.octaveOffset > 0 ? "+" : "") << r.octaveOffset << " octave";
 
+    // The pinned free-sing note, and how to get rid of it. Said HERE rather than
+    // in a tooltip because it is the only line on screen that is always visible
+    // in free play, and a bar the singer cannot explain is a bar they will
+    // assume is broken.
+    if (const auto pinned = lane.getFreeSingTarget(); ! inChartMode() && pinned >= 0)
+        text << "   |   aiming at "
+             << juce::MidiMessage::getMidiNoteName (pinned, true, true, kOctaveNumberForMiddleC)
+             << " - click that key again to clear";
+
     // The backing track IS the transport — the same clock getBackingPlayer() and
     // currentChartTime() run off. Free sing has no transport at all, so say
     // nothing rather than invent one: this line once read "stopped @ 120.0 bpm"
@@ -1324,6 +1372,11 @@ void MainComponent::updateFooter()
 
     if (theme->hasParseError())
         text << "   |   theme.json: parse error, using last good values";
+
+    // The way out, for as long as there is no title bar to close. Cheap to say
+    // and impossible to have needed and not found.
+    if (isFullScreen())
+        text << "   |   full screen - F11 or Esc to leave";
 
     if (text != footerLabel.getText())
         footerLabel.setText (text, juce::dontSendNotification);
@@ -1567,6 +1620,113 @@ void MainComponent::rewind()
 }
 
 //==============================================================================
+// Full screen
+//==============================================================================
+void MainComponent::parentHierarchyChanged()
+{
+    attachKeyListener();
+}
+
+void MainComponent::attachKeyListener()
+{
+    auto* top = getTopLevelComponent();
+
+    if (top == keyTarget.getComponent())
+        return;
+
+    if (auto* old = keyTarget.getComponent())
+        old->removeKeyListener (this);
+
+    keyTarget = top != this ? top : nullptr;
+
+    if (auto* now = keyTarget.getComponent())
+        now->addKeyListener (this);
+}
+
+bool MainComponent::isFullScreen() const noexcept
+{
+    auto* kiosk = juce::Desktop::getInstance().getKioskModeComponent();
+
+    return kiosk != nullptr && kiosk == getTopLevelComponent();
+}
+
+void MainComponent::setFullScreen (bool shouldBeFullScreen)
+{
+    auto& desktop = juce::Desktop::getInstance();
+    auto* top  = getTopLevelComponent();
+    auto* peer = top != nullptr ? juce::ComponentPeer::getPeerFor (top) : nullptr;
+
+    // Only a component that already has a peer can go full screen, and the
+    // editor itself never does — it is a child of the wrapper's window. A build
+    // where that is not true (the offscreen render tests) must do nothing here
+    // rather than assert its way out of a unit test.
+    if (top == nullptr || top == this || peer == nullptr)
+        return;
+
+    if (shouldBeFullScreen)
+    {
+        if (isFullScreen())
+            return;
+
+        // Remembered before anything moves. Kiosk mode keeps its own copy of
+        // this and restores it on the way out, but the restore is the half of
+        // the round trip that historically did not survive contact with a
+        // window manager, so the way back is not left to somebody else.
+        windowedBounds = top->getBounds();
+
+        // false == no menu bar and no dock. The one control that disappears
+        // with them is the close button, which is why Escape and F11 both come
+        // back out and why updateFooter() says so for as long as this lasts.
+        desktop.setKioskModeComponent (top, false);
+
+        // AND THEN TELL THE WINDOW MANAGER. Kiosk mode only resizes the window
+        // (see NativeFullScreen.h); asking for the WM's own full-screen state
+        // is what puts the app above a panel or a dock, and — because the
+        // request is symmetrical — is what makes leaving possible at all.
+        NativeFullScreen::setState (peer->getNativeHandle(), true);
+        return;
+    }
+
+    if (! isFullScreen())
+        return;
+
+    // THE WINDOW MANAGER FIRST, and the order is the entire bug. While the
+    // full-screen state is set the WM refuses every resize request, so clearing
+    // kiosk mode before clearing that state leaves a window stuck at display
+    // size with its title bar back — which is exactly what happened.
+    NativeFullScreen::setState (peer->getNativeHandle(), false);
+
+    desktop.setKioskModeComponent (nullptr);
+
+    // Belt and braces: kiosk mode has already asked for the old bounds, and
+    // asking again costs nothing and covers the case where its own snapshot was
+    // taken after something else had already moved the window.
+    if (! windowedBounds.isEmpty())
+        top->setBounds (windowedBounds);
+}
+
+bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
+{
+    if (key == juce::KeyPress::F11Key)
+    {
+        toggleFullScreen();
+        return true;
+    }
+
+    // Escape is only ours while there is something to escape FROM. Claiming it
+    // unconditionally would take it away from every text field and call-out in
+    // the window, all of which reach this listener first but none of which
+    // would ever get it back if the answer here were always "used".
+    if (key == juce::KeyPress::escapeKey && isFullScreen())
+    {
+        setFullScreen (false);
+        return true;
+    }
+
+    return false;
+}
+
+//==============================================================================
 // Controls that are not on the toolbar
 //==============================================================================
 void MainComponent::showOverflowMenu()
@@ -1590,6 +1750,7 @@ void MainComponent::showOverflowMenu()
         menu.addItem (6, "How to play this exercise");
 
     menu.addSeparator();
+    menu.addItem (13, "Full screen   (F11)", true, isFullScreen());
     menu.addItem (3, "Latency...");
     menu.addItem (5, "Theme...");
     menu.addItem (4, "Edit theme file...");
@@ -1600,6 +1761,11 @@ void MainComponent::showOverflowMenu()
     menu.addItem (7, "Find my singing range...",
                   ! inChartMode() && profile->pitched,
                   rangeStage != RangeStage::off);
+
+    // Only once there is one. An item that opens an empty screen is worse than
+    // an item that is not there, because the empty screen has to be explained.
+    if (haveStudent && student.rangeKnown)
+        menu.addItem (14, "My singing range and voice type");
 
     juce::PopupMenu naming;
     naming.addItem (10, "Letter names  (C D E)",  true,
@@ -1657,6 +1823,14 @@ void MainComponent::showOverflowMenu()
                             else if (result == 9)
                             {
                                 StudentProfiles::directory().revealToUser();
+                            }
+                            else if (result == 13)
+                            {
+                                toggleFullScreen();
+                            }
+                            else if (result == 14)
+                            {
+                                showRangeResult();
                             }
                             else if (result >= 10 && result <= 12)
                             {
@@ -2117,20 +2291,6 @@ void MainComponent::layoutHowToPanel()
 
     auto titleRow = area.removeFromTop (juce::roundToInt (t.uiTitleFontPx * 1.5f));
 
-    if (howToSpeakButton.isVisible())
-    {
-        const juce::Font uiFont { juce::FontOptions (t.uiFontPx) };
-
-        const auto w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (
-                           uiFont, howToSpeakButton.getButtonText())) + t.uiSpacingPx * 2;
-
-        howToSpeakButton.setBounds (titleRow.removeFromRight (w)
-                                            .withSizeKeepingCentre (w, juce::jmin (
-                                                titleRow.getHeight(),
-                                                juce::roundToInt (t.uiFontPx * 2.0f))));
-        titleRow.removeFromRight (t.uiSpacingPx);
-    }
-
     howToTitle.setBounds (titleRow);
     area.removeFromTop (t.uiSpacingPx);
 
@@ -2145,25 +2305,6 @@ void MainComponent::layoutHowToPanel()
     }
 
     howToText.setBounds (area);
-}
-
-void MainComponent::toggleSpokenHowTo()
-{
-    if (! chartIsExercise)
-        return;
-
-    if (speech.isSpeaking())
-    {
-        speech.stop();
-        howToSpeakButton.setButtonText ("Read aloud");
-        return;
-    }
-
-    // The DIAGRAM is not spoken and the close hint is not an instruction, so
-    // what gets read is exactly the prose — which is what toSpokenForm exists
-    // to prepare.
-    if (speech.speak (ExerciseLibrary::getHowTo (exerciseSpec.kind)))
-        howToSpeakButton.setButtonText ("Stop");
 }
 
 void MainComponent::showExerciseHowTo()
@@ -2191,8 +2332,6 @@ void MainComponent::showExerciseHowTo()
     howToText.setText (text, juce::dontSendNotification);
     howToText.applyFontToAllText (juce::Font (juce::FontOptions (theme->get().uiFontPx)));
     howToLength = text.length();
-
-    howToSpeakButton.setButtonText ("Read aloud");
 
     //--------------------------------------------------------------------------
     // SIZED FROM THE TEXT, MEASURED INDEPENDENTLY OF THE PANEL.
@@ -2595,6 +2734,31 @@ void MainComponent::layoutRangePanel()
     rangePrompt.setBounds (rangePanel.getLocalBounds().reduced (10));
 }
 
+void MainComponent::showRangeResult()
+{
+    if (! haveStudent || ! student.rangeKnown)
+        return;
+
+    // The call-out is the finder, and the finder is over. Leaving it up behind
+    // the result would mean two live descriptions of the same measurement, one
+    // of which is still asking for a note.
+    cancelRangeFinder();
+
+    rangeResult.show (student.rangeLowMidi, student.rangeHighMidi, student.name);
+
+    // NOTHING IS WRITTEN TO THE FOOTER HERE, and the line that used to be is
+    // the reason this screen exists. updateFooter() rebuilds that strip at
+    // 12 Hz off the live readout, so "Range saved: ..." was on screen for
+    // roughly one frame — long enough to be technically reported and far too
+    // short to be read. The result is reachable again from the overflow menu
+    // instead, which is a place that keeps things.
+}
+
+void MainComponent::hideRangeResult()
+{
+    rangeResult.setVisible (false);
+}
+
 int MainComponent::capturedMedianMidi() const
 {
     if (rangeSamples.empty())
@@ -2740,16 +2904,7 @@ void MainComponent::updateRangeFinder (float smoothedMidi, float clarity,
                 regenerateCurrentExercise();
 
                 cancelRangeFinder();
-
-                footerLabel.setText (
-                    "Range saved: "
-                      + juce::MidiMessage::getMidiNoteName (student.rangeLowMidi,
-                                                            true, true, kOctaveNumberForMiddleC)
-                      + " to "
-                      + juce::MidiMessage::getMidiNoteName (student.rangeHighMidi,
-                                                            true, true, kOctaveNumberForMiddleC)
-                      + ". Exercises will now fit it.",
-                    juce::dontSendNotification);
+                showRangeResult();
             }
 
             break;

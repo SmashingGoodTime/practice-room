@@ -41,6 +41,8 @@
 #include "exercise/ExerciseLibrary.h"
 #include "ui/ExerciseDiagramComponent.h"
 #include "ui/PianoKeyboardComponent.h"
+#include "ui/PitchLaneComponent.h"
+#include "ui/RangeResultOverlayComponent.h"
 #include "ui/Theme.h"
 #include "ui/TransportBarComponent.h"
 
@@ -1285,6 +1287,117 @@ int main()
                    juce::String ((float) stats.blueish / (float) juce::jmax (1, stats.total)
                                    * 100.0f, 1) + "% accent");
         }
+    }
+
+    //==========================================================================
+    // The range finder's result screen.
+    //
+    // It is entirely hand-painted and it is reached by singing two notes into a
+    // microphone, which means nobody is going to look at it by accident. These
+    // checks are the substitute: something drew, the voice-type chart drew, and
+    // the singer's own span drew ON TOP of it rather than behind it — the last
+    // one being exactly the child-paints-over-parent failure this file exists
+    // for, in a screen where the gold band IS the answer.
+    //==========================================================================
+    {
+        struct Case { const char* name; int low; int high; };
+
+        // A clear baritone; a range so narrow it has to be called out; and one
+        // sitting between two types, which is the case that draws an extra line
+        // and is therefore the case most likely to push the caveat off the
+        // bottom of the screen.
+        const Case cases[] = { { "baritone", 45, 69 },
+                               { "thin",     58, 64 },
+                               { "borderline", 51, 74 } };
+
+        for (const auto& c : cases)
+        {
+            pr::RangeResultOverlayComponent result (*theme);
+            result.setBounds (0, 0, 960, 480);
+            result.show (c.low, c.high, "Test Student");
+
+            const auto frame = renderFrame (result, juce::String ("range-result-") + c.name);
+            const auto s = analyse (frame, background);
+
+            check (s.nonBackground > s.total / 100,
+                   juce::String ("range result: the screen is not blank (") + c.name + ")",
+                   juce::String (100.0 * s.nonBackground / juce::jmax (1, s.total), 1)
+                     + "% painted");
+
+            // Six voice-type bars, one of them in targetBarActive plus the type
+            // name above it. Zero here means the chart did not lay out at all.
+            check (s.blueish > 400,
+                   juce::String ("range result: the voice-type chart drew (") + c.name + ")",
+                   juce::String (s.blueish) + " accent px");
+
+            // goldenNote #E69F00 - the measured span, drawn last and across the
+            // rows. Nothing else on this screen is that colour, so a count of
+            // zero means the singer's own range is not on their own result.
+            {
+                int goldPixels = 0;
+                const juce::Image::BitmapData bmp (frame, juce::Image::BitmapData::readOnly);
+
+                for (int y = 0; y < frame.getHeight(); ++y)
+                    for (int x = 0; x < frame.getWidth(); ++x)
+                    {
+                        const auto px = bmp.getPixelColour (x, y);
+
+                        if (px.getRed() > 150 && px.getGreen() > 90
+                            && px.getRed() > px.getBlue() + 90
+                            && px.getGreen() > px.getBlue() + 40)
+                            ++goldPixels;
+                    }
+
+                check (goldPixels > 100,
+                       juce::String ("range result: the measured span is drawn over the chart (")
+                         + c.name + ")",
+                       juce::String (goldPixels) + " gold px");
+            }
+        }
+    }
+
+    //==========================================================================
+    // The free-sing lane's pinned target bar.
+    //
+    // Free sing draws NO bar by construction, and clicking a key on the
+    // reference keyboard is what puts one there. That is a mode which draws
+    // nothing at all until a user gesture, so "did the gesture actually reach
+    // the paint" is exactly the question this file exists to answer, and there
+    // is no way to ask it by hand short of clicking a piano key.
+    //==========================================================================
+    {
+        pr::PitchLaneComponent lane;
+        lane.setBounds (0, 0, 800, 400);
+        lane.setFreeSing (true);
+
+        const auto bareStats = analyse (renderFrame (lane, "free-sing-no-target"), background);
+
+        check (bareStats.blueish < 50,
+               "free sing: no bar until a key is clicked",
+               juce::String (bareStats.blueish) + " accent px");
+
+        // The lane centres itself on the singer, and with no signal at all that
+        // is MIDI 60 - so pin the bar there, where it is certain to be in view.
+        lane.setFreeSingTarget (60);
+
+        const auto pinnedStats = analyse (renderFrame (lane, "free-sing-target"), background);
+
+        check (pinnedStats.blueish > 2000,
+               "free sing: a pinned key draws the target bar",
+               juce::String (pinnedStats.blueish) + " accent px");
+
+        check (lane.getTargetNote() == 60,
+               "free sing: the pinned note is what the keyboard is told to light");
+
+        // ...and it is a bar, not a permanent fixture: clicking the same key
+        // again is the only way back out, so it has to actually undo this.
+        lane.setFreeSingTarget (-1);
+
+        check (analyse (renderFrame (lane, "free-sing-cleared"), background).blueish < 50,
+               "free sing: clearing the pin takes the bar away");
+
+        check (lane.getTargetNote() == -1,
+               "free sing: a cleared pin leaves the keyboard nothing to light");
     }
 
     std::cout << "------------------------------------" << std::endl;

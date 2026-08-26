@@ -130,7 +130,47 @@ void PitchLaneComponent::setFreeSing (bool shouldFreeSing) noexcept
         return;
 
     freeSing = shouldFreeSing;
+
+    // Leaving or entering free sing hands the view back to whoever owns it now,
+    // so neither the pinned key nor a hand-scrolled window survives the switch.
+    freeSingTargetMidi = -1;
+    viewPinned = false;
+
     updateLaneCentre();
+    repaint();
+}
+
+void PitchLaneComponent::setFreeSingTarget (int midiNote) noexcept
+{
+    const auto wanted = (midiNote >= 0 && midiNote <= 127) ? midiNote : -1;
+
+    if (wanted == freeSingTargetMidi)
+        return;
+
+    freeSingTargetMidi = wanted;
+    repaint();
+}
+
+void PitchLaneComponent::scrollView (int semitones) noexcept
+{
+    if (! freeSing || semitones == 0)
+        return;
+
+    // Clamped so the window always sits over notes that exist. A centre outside
+    // this leaves the keyboard beside it drawing nothing, which reads as a
+    // broken component rather than as the end of the piano.
+    const auto wanted = juce::jlimit (12.0f, 115.0f,
+                                      laneCentreMidi + (float) semitones);
+
+    // Pinned even when the clamp swallowed the movement: hitting the end of the
+    // keyboard is still the user saying "stay here".
+    viewPinned = true;
+
+    if (juce::approximatelyEqual (wanted, laneCentreMidi))
+        return;
+
+    laneCentreMidi = wanted;
+    grid.repaint();
     repaint();
 }
 
@@ -264,8 +304,18 @@ void PitchLaneComponent::updateLaneCentre() noexcept
             // buffered image, and a centre that moved every frame would re-render
             // it every frame, which is exactly what buffering is meant to avoid.
             const float drift = std::abs (newest.smoothedMidi - laneCentreMidi);
+            const float recentre = theme->get().freeSingRecentreSemis;
 
-            if (drift > theme->get().freeSingRecentreSemis)
+            // A HAND-SCROLLED VIEW STAYS PUT (see scrollView) — until the singer
+            // sings something it cannot show them, at which point it is not a
+            // choice any more, it is a lane with no trace in it. 0.45 rather
+            // than a clean half: the release has to happen just BEFORE the trace
+            // reaches the edge, or the recovery is preceded by a second of the
+            // dot sliding off the top.
+            if (viewPinned)
+                viewPinned = drift <= semitonesVisible * 0.45f;
+
+            if (! viewPinned && drift > recentre)
                 wanted = std::round (newest.smoothedMidi);
         }
     }
@@ -381,9 +431,16 @@ void PitchLaneComponent::paintOverChildren (juce::Graphics& g)
     // 1. Partial-credit halo, then 2. the target bar.
     //    The bar's drawn height IS 2 * tFullCents. Do not decouple these.
     //--------------------------------------------------------------------
-    if (! freeSing)
+    // In free sing the bar exists only once a key has been clicked; in chart
+    // mode it is always the chart's note. ONE piece of drawing code either way,
+    // because the bar's height IS the full-credit window and two copies of that
+    // geometry is how the two modes would come to disagree about what "in tune"
+    // looks like.
+    const int barMidi = freeSing ? freeSingTargetMidi : targetMidi;
+
+    if (barMidi >= 0)
     {
-        const float centreY   = yForMidi ((float) targetMidi);
+        const float centreY   = yForMidi ((float) barMidi);
         const float fullPx    = (tFullCents / 100.0f) * pixelsPerSemitone;   // half-height
         const float zeroPx    = (tZeroCents / 100.0f) * pixelsPerSemitone;   // half-height
         const float radius    = t.noteBarCornerRadiusPx;

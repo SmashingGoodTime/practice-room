@@ -25,6 +25,24 @@ namespace
         test the singer did not ask for. */
     constexpr int kMaxClimbSemitones = 12;
 
+    /** The gap between one repetition and the next, in beats.
+
+        TWO, not one. A single beat between repetitions is not a pause, it is a
+        gap you have to hit: at 72 bpm it is 833 ms to hear how the last pass
+        went, take a breath, and be back in position for the first note of the
+        next one — so the singer arrives late, cracks the entry, and the drill
+        starts teaching the panic rather than the shape. Two beats is a bar's
+        worth of turnaround at every tempo the app offers, and because
+        beatsPerRepetition() is MEASURED off the pattern rather than tabulated,
+        widening it here lengthens the exercise honestly: the length presets ask
+        for seconds and get the repeat count that actually fits them.
+
+        Deliberately NOT applied to rests that are part of a pattern — the
+        push in the bass octave riff, the gaps between drum hits — which are the
+        figure itself rather than a turnaround. The long tone keeps its own
+        four-beat breath, which is longer than this and for a different reason. */
+    constexpr double kRepeatRestBeats = 2.0;
+
     /** Movable-do, chromatic. Ascending and descending chromatic solfege
         traditionally use different syllables (di/ri vs ra/me); one table is used
         here on purpose — the singer is reading a pitch cue, not sitting an aural
@@ -640,7 +658,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 addNotes (down, 1.0, transposeFor (r),
                           beginPhrase ((spec.descending ? "Ascending" : "Descending") + suffix));
 
-                addRest (2.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -651,7 +669,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
             {
                 const auto phrase = beginPhrase ("Arpeggio " + juce::String (r + 1));
                 addNotes ({ 0, 4, 7, 12, 7, 4, 0 }, 1.0, transposeFor (r), phrase);
-                addRest (2.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -662,7 +680,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
             {
                 const auto phrase = beginPhrase ("Run " + juce::String (r + 1));
                 addNotes ({ 0, 2, 4, 2, 0 }, 1.0, transposeFor (r), phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -673,7 +691,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
             {
                 const auto phrase = beginPhrase ("Fifth " + juce::String (r + 1));
                 addNotes ({ 0, 7 * sign, 0 }, 1.0, transposeFor (r), phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -688,7 +706,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 // rather than scooped up to, and the note either side of it is
                 // where the singer hears whether they landed.
                 addNotes ({ 0, 12 * sign, 0 }, 2.0, transposeFor (r), phrase);
-                addRest (2.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -703,7 +721,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                                                         + intervalName (interval).toLowerCase());
 
                     addNotes ({ 0, interval * sign, 0 }, 1.0, transposeFor (r), phrase);
-                    addRest (2.0);
+                    addRest (kRepeatRestBeats);
                 }
             break;
         }
@@ -728,7 +746,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                           beginPhrase ("Ascending" + suffix));
                 addNotes (down, 1.0, transposeFor (r),
                           beginPhrase ("Descending" + suffix));
-                addRest (2.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -742,7 +760,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
             {
                 const auto phrase = beginPhrase ("Walk " + juce::String (r + 1));
                 addNotes ({ 0, 1, 2, 3 }, 1.0, transposeFor (r), phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -757,7 +775,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 const auto phrase = beginPhrase ("Riff " + juce::String (r + 1));
                 addNotes ({ 0, 0, 7 * sign, 12 * sign, 7 * sign, 0 }, 0.5,
                           transposeFor (r), phrase);
-                addRest (1.5);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -772,7 +790,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 const auto phrase = beginPhrase ("Shuffle " + juce::String (r + 1));
                 addNotes ({ 0, 7 * sign, 9 * sign, 10 * sign, 9 * sign, 7 * sign },
                           0.5, transposeFor (r), phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -787,7 +805,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 const auto phrase = beginPhrase ("Arpeggio " + juce::String (r + 1));
                 addNotes ({ 0, 4 * sign, 7 * sign, 12 * sign,
                             7 * sign, 4 * sign, 0 }, 1.0, transposeFor (r), phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -805,7 +823,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 addRest (1.0);
                 addNotes ({ 12 * sign }, 1.0, transposeFor (r), phrase);
                 addNotes ({ 7 * sign }, 1.0, transposeFor (r), phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -833,7 +851,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
                 addNotes ({ 0, 0, 7 * sign, 7 * sign }, 1.0, transposeFor (r),
                           phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -849,7 +867,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
                 addNotes ({ 12 * sign, 10 * sign, 9 * sign, 7 * sign }, 1.0,
                           transposeFor (r), phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -864,7 +882,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                 const auto phrase = beginPhrase ("Bar " + juce::String (r + 1));
                 addNotes ({ 0, 7 * sign, 4 * sign, 7 * sign }, 0.5, transposeFor (r),
                           phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -884,7 +902,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                           beginPhrase ("Ascending" + suffix));
                 addNotes (down, 1.0, transposeFor (r),
                           beginPhrase ("Descending" + suffix));
-                addRest (2.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -902,7 +920,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                           transposeFor (r), beginPhrase ("Up" + suffix));
                 addNotes ({ 5 * sign, 4 * sign, 2 * sign, 0 }, 1.0,
                           transposeFor (r), beginPhrase ("Down" + suffix));
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -919,7 +937,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                             16 * sign, 19 * sign, 16 * sign, 12 * sign,
                             7 * sign, 4 * sign, 0 }, 0.5, transposeFor (r),
                           phrase);
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -949,7 +967,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                     pattern.events.push_back (e);
                 }
 
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -975,7 +993,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                     pattern.events.push_back (e);
                 }
 
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -998,7 +1016,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                     pattern.events.push_back (e);
                 }
 
-                addRest (1.5);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -1037,7 +1055,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                     previousBeat = h.beat + 0.5;
                 }
 
-                addRest (1.0);   // one beat of silence after the bar line
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -1063,7 +1081,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                     pattern.events.push_back (e);
                 }
 
-                addRest (1.0);
+                addRest (kRepeatRestBeats);
             }
             break;
         }
@@ -1103,7 +1121,7 @@ ExerciseLibrary::Pattern ExerciseLibrary::buildPattern (const ExerciseSpec& spec
                     previousBeat = h.beat + 0.25;
                 }
 
-                addRest (1.0);   // one beat of silence after the bar line
+                addRest (kRepeatRestBeats);
             }
             break;
         }

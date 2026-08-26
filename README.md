@@ -177,6 +177,19 @@ once a session, which is a bad trade for a row of the highway. The **...** menu 
 do between takes: **Add song...**, **Edit chart**, **Edit theme...**. Below about 700 px of
 window width the transport drops onto a second row rather than clipping.
 
+**Full screen is F11**, and also **...** → **Full screen**. Escape comes back out, and the
+footer says so for as long as you are in it — the standalone window is built with a minimise
+button and a close button and no maximise box, so without this there was no way to reach it.
+It is real full screen rather than a maximise: the title bar goes too, which from three feet
+away with an instrument in both hands is two centimetres of highway.
+
+On Linux this needs one thing JUCE does not do. `Desktop::setKioskModeComponent` only *resizes*
+the window; most window managers then mark a display-sized undecorated window full screen on
+their own, and refuse every resize afterwards — so entering worked and leaving was impossible.
+The app therefore asks for `_NET_WM_STATE_FULLSCREEN` itself, in both directions
+(`src/app/NativeFullScreen.cpp`, X11 resolved through `dlopen`, nothing linked). Windows and
+macOS kiosk mode already do the real thing, and there it compiles to nothing.
+
 ### Running the tests
 
 All five runners are registered with CTest, so from the build directory:
@@ -343,9 +356,18 @@ the same height as the pitch it names. It shows the note you are aiming at (blue
 your voice actually is (the pointer on the right edge, at your **true** pitch — not the
 octave-folded one the trace draws).
 
-**Click a key to hear it.** Drag down the keys for a glissando. It is the same synthesised
-piano the exercises use for their guide tone, so "what does that note actually sound like?"
-is one click away, which is how every teacher answers that question.
+**Click a key to hear it, and to get a bar to aim at.** The same blue target bar the highway
+draws appears across the lane at that note, exactly as tall as the full-credit window — so
+"what does that note sound like?" and "did I actually sing it?" are the same click. Clicking
+that key again takes the bar away, and the footer says which note is pinned for as long as one
+is. Drag down the keys for a glissando; it is the same synthesised piano the exercises use for
+their guide tone.
+
+**Scroll the keyboard** to look somewhere else in your voice. The lane follows, so a key and
+the row it names never come apart. A scrolled view stays where you put it — it stops
+auto-following your voice, which is the point of scrolling — and starts following again the
+moment you sing something the scrolled window cannot show you, so it is not possible to scroll
+away and lose the trace.
 
 **Free sing only.** Load a chart or an exercise and it goes away: there is a bar to aim at,
 the bar carries its own note name, and the gutter names every row — a keyboard as well would
@@ -356,6 +378,32 @@ dark theme gets a dark keyboard; a near-white slab would be the brightest thing 
 which is not what a reference should be. It is dropped automatically on a window too narrow
 to spare the width, and turned off entirely with `"piano": { "showPianoKeyboard": false }` in
 `theme.json`.
+
+#### Finding your range, and what it is called
+
+**...** → **Find my singing range...** asks for two notes: the lowest you are comfortable on
+and the highest. Hold each one for about three seconds — it takes the *median* of the whole
+capture, so one cracked note in the middle of a held tone is discarded rather than averaged
+in, and the clarity gate is widened while it listens because a lowest note is the creakiest
+singing anyone does all day.
+
+It ends on a **result screen**: the two notes, how much range that is, the voice type your
+range most resembles, and a chart of all six types on one pitch axis with your span laid
+across them. **...** → **My singing range and voice type** opens it again afterwards.
+
+The voice type is a *range match*, and the screen says so. It is decided on the **middle** of
+your range rather than its ends — every canonical range in the table is two octaves wide, so
+matching endpoints is degenerate (it has the same score anywhere your range sits inside the
+canonical one), and a comfortable range is narrower than a canonical one by an amount that
+varies per singer. Where two types are nearly equidistant it names both. Real classification
+turns on tessitura, timbre and where your register break sits; range is the one input a
+machine can measure and the smallest of the four.
+
+What it *does* is transpose every later warm-up to fit: the starting-note menu is intersected
+with your measured range, and an exercise is nudged until the whole of it fits inside your
+voice. An unmeasured range constrains nothing at all — a guess would be worse than the
+instrument default it replaced. The measurement is stored with your student profile, not with
+the install.
 
 #### Moving around the song, and drilling one section
 
@@ -471,6 +519,12 @@ The running guide — one struck piano note per note of the exercise — is on t
 trains you to follow rather than to pitch. Notes longer than the tone's decay are re-struck
 every three beats, as an accompanist would, so a long tone still has something to check against
 in the last bar where it is hardest to hold steady.
+
+**Two beats between repetitions.** One beat is not a pause, it is a gap you have to hit: at
+72 bpm it is 833 ms to hear how the last pass went, breathe, and be back in position for the
+first note of the next one, so the entry gets cracked and the drill teaches the panic instead
+of the shape. Rests that are part of a *figure* — the push in the bass octave riff, the gaps
+between drum hits — are untouched, and a long tone keeps its own four-beat breath.
 
 **Length is a duration, not a repeat count** — Short (0:45), Medium (1:45) or Long (3:30),
 remembered between sessions. One "repeat" means five seconds of a five-note run and the better
@@ -696,6 +750,8 @@ src/                  C++ app source (namespace pr)
   AudioEngine.cpp       audio thread, lock-free queues, monitor + backing mix
   MainComponent.cpp     the UI shell
   app/AppSettings.cpp   PropertiesFile: song library root, remembered folders, monitor level
+  app/VoiceType.cpp     the six voice types, and which one a measured range resembles
+  app/NativeFullScreen.cpp  the one X11 message JUCE's kiosk mode does not send
   audio/BackingPlayer.cpp  three decks: backing, guide vocal, recorded take
   audio/ReferenceTone.cpp  the struck note a piano key plays, live on the audio thread
   audio/TakeRecorder.cpp   mic -> WAV, lock-free from the audio thread
@@ -705,7 +761,6 @@ src/                  C++ app source (namespace pr)
   exercise/ExerciseLibrary.cpp  scales and interval drills, generated as charts
   exercise/ExerciseAudio.cpp    their metronome click and pitch guide tone
   exercise/ExerciseDiagram.cpp  the exercise as a picture, derived from its own chart
-  exercise/ExerciseSpeech.cpp   the instructions read aloud, by the OS's own voice
   score/TakeScorer.cpp  per-note scoring off a trailing median, and the take summary
   import/SongImporter.cpp  spawns the offline pipeline, parses its progress
   ui/Theme.cpp          Okabe-Ito colours, fonts, metrics, and the seven presets
@@ -717,11 +772,12 @@ src/                  C++ app source (namespace pr)
   ui/TransportBarComponent.cpp   scrub, note-density minimap, loop region
   ui/ImportOverlayComponent.cpp  the "preparing your song" panel
   ui/ReviewOverlayComponent.cpp  the post-take review screen
+  ui/RangeResultOverlayComponent.cpp  the range finder's result screen
   ui/ChartEditPanelComponent.cpp fix a word, a pitch or a timing by hand
 tests/test_pitch.cpp  pitch detector tests (pr_tests console app)
 tests/test_score.cpp  scoring + exercise generation (pr_score_tests)
-tests/test_instruments.cpp  instrument profiles, exercise diagrams, spoken form
-tests/test_render.cpp       offscreen rendering: highway, themes, diagrams
+tests/test_instruments.cpp  instrument profiles, exercise diagrams, voice types
+tests/test_render.cpp       offscreen rendering: highway, themes, diagrams, result screens
 JUCE/                 JUCE 9.0.0 clone — gitignored, not a submodule
 .venv/                Python 3.11 venv for the offline pipeline — gitignored
 .venv-separate/       Python 3.11 venv holding torch + audio-separator — gitignored, ~8 GB
