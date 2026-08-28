@@ -1,0 +1,39 @@
+════════════════════════════════════════════════════════════════════════════════════════════════
+SYNTH-DEMO
+vocal practice chart · Practice Room
+────────────────────────────────────────────────────────────────────────────────────────────────
+  Key        C major (estimated, r=0.82)
+  Tempo      68 BPM (estimated) · 4/4 assumed · one bar ≈ 3.5 s
+  Length     0:08 · 7 notes · 1 phrase
+  Range      G2 – E3 · MIDI 55–64 · 9 semitones
+  Built      2026-08-27 · practicechart 0.1.1 · lyrics auto-transcribed, expect wrong words
+────────────────────────────────────────────────────────────────────────────────────────────────
+  HOW TO READ THIS
+    |  9  ·  ·  ·    a bar. The number sits on beat 1, then one dot per beat. Position across a
+                     bar is proportional to TIME, so a note halfway along a 4/4 bar lands on
+                     beat 3.
+    F                the chord, printed where it changes and again at the start of a line while
+                     it is still sounding.
+    C4───            the note, held for as long as the dashes run. Middle C is C3 here, the same
+                     as the app and your DAW.
+    Sa-ving          the syllable sung on the note above it. A trailing '-' means the word
+                     carries on into the next note; '~' means the same syllable moved to a new
+                     note.
+    [ 8 bars ]       nothing to play and no chord change, for that many bars.
+    0:21             where the line starts in the recording.
+════════════════════════════════════════════════════════════════════════════════════════════════
+
+─── SECTION 1 · bar 1 · 0:00 ───────────────────────────────────────────────────────────────────
+ 0:00  | 1   ·   ·   ·    | 2   ·   ·   ·    | 3   ·   ·   ·    |
+       |         C        |                  | G                |
+       |          G2──C3─ | ─────E3 C3 C3─E3 | ────D3──         |
+       |          oh  ~   |                  |                  |
+
+────────────────────────────────────────────────────────────────────────────────────────────────
+  This page is a MACHINE TRANSCRIPTION. The melody is what a pitch tracker heard on the vocal;
+  where it was unsure, it guessed.
+  The chords are template matches on the backing track: no inversions, no slash chords, and a
+  bass line that walks away from the root will drag a label with it.
+  Bar lines and tempo are estimated too, and a song that breathes will drift against them.
+  Where the page and the record disagree, the record is right.
+════════════════════════════════════════════════════════════════════════════════════════════════

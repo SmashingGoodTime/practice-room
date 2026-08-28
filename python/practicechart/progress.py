@@ -43,6 +43,9 @@ STAGE_WEIGHTS: dict[str, float] = {
     "notes": 4.0,
     "lyrics": 28.0,
     "chart": 5.0,
+    # Beat tracking + HPSS + CQT chroma over the whole backing track. Cheap
+    # against separation, not free.
+    "sheet": 8.0,
 }
 
 

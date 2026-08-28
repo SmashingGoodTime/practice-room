@@ -549,6 +549,16 @@ Note `id: 3` demonstrates the melisma case: "zing" is sustained across an E4→C
 
 **What the round-trip loses:** `centsOffset`, `contour`, `confidence`, `warnings`, sub-beat timing precision, and `syllableRole` distinctions beyond the hyphen convention. Re-importing a hand-edited `.txt` must *merge* timing/pitch/text back into the existing `chart.json` rather than replacing it, preserving the contour and confidence arrays.
 
+### The printable sheet — `chart.sheet.txt`
+
+The second export, and the only one aimed at a **person away from the screen**: bars across the page, chord over melody over words, in monospace text you can print. `practicechart/leadsheet.py` draws it; `practicechart sheet` re-draws it with different options. **One-way, always** — unlike the UltraStar sidecar there is no importer, and there must not be one. Nothing on that page is a better record of anything than `chart.json` already is.
+
+**Position across a bar is proportional to TIME, not to a note value, and there are no note heads.** That is a refusal, not a missing feature. Engraving a pitch track means committing to a quantisation — deciding that a 0.31 s note *is* a dotted quaver — and a wrong commitment on a page somebody is learning from is worse than no page, because engraved notation reads as authoritative. Seconds are what the pipeline measured; seconds are what gets drawn. Real notation is a MusicXML export and a real engraver, not a text file imitating one.
+
+**Bars, key and chords are not in the chart and are not put there.** Section 3 settled the format on absolute seconds and the runtime has no use for a bar line, so the sheet measures what it needs from the audio at draw time (`practicechart/harmony.py`: `librosa.beat.beat_track`, a Krumhansl-Kessler key profile, and beat-synchronous chroma against chord templates, smoothed by a Viterbi pass and biased towards the triads of the estimated key — measured, that last one takes the share of chord time spent inside the key from 69–100% to 93–100% across the five test songs, and turns Stand By Me from "A, D♯m, F♯m, D, F♯, E" into the A / F♯m / D / E it actually is) and caches it in `cache/harmony.json`. That cache is advisory in exactly the way `timing.tempoMap` is advisory. Writing an estimated key into `song.detectedKey` would make a guess look like a measurement to every reader of the chart, including the app.
+
+**With no audio to read**, the page falls back to fixed cells of two seconds labelled with timestamps. Inventing bar lines nobody detected is the one failure mode worth designing around: a chart is only useful if bar 9 really is bar 9.
+
 ---
 
 ## 4. OFFLINE PIPELINE
@@ -563,8 +573,10 @@ songs/<songId>/
   cache/f0.npz          # stage 1
   cache/notes.json      # stage 2
   cache/words.json      # stage 3
+  cache/harmony.json    # stage 6 — beats, key, chords (estimates, never normative)
   chart.json            # stage 5 — normative
   chart.ultrastar.txt   # stage 5 — editing sidecar
+  chart.sheet.txt       # stage 6 — the printable practice chart
   backing.wav
 ```
 
@@ -718,6 +730,8 @@ result.save_as_json('cache/words.json')
 
 **Stage 5 — Export** `chart.json` + `chart.ultrastar.txt`.
 
+**Stage 6 — The printable practice chart** (`chart.sheet.txt`, 2026-08-27). Reads `backing.wav` — the instrumental, because the vocal is the one part of the arrangement that does not state the harmony — and measures a beat grid, a bar phase, a key and one chord per beat, then draws bars/chords/melody/words as monospace text. ~10-15× realtime on CPU (≈15 s for a four-minute song), dominated by the HPSS inside `librosa.effects.harmonic`; cached in `cache/harmony.json` and skippable with `--no-sheet`. Non-fatal by construction: a folder with no audio at all still gets a sheet, laid out in seconds instead of bars. See section 3 for what it deliberately is not, and `practicechart/harmony.py` for how each estimate fails.
+
 **Validation harness — build this before tuning anything.** Take 3–5 songs that already have hand-made UltraStar charts, run the pipeline, and score against the human chart with `mir_eval` note metrics (COnPOff / COnP / COn) plus word-onset mean absolute error. This gives you a number to optimise the segmentation heuristics against instead of tuning by ear.
 
 ### Expected runtime, 4-minute song
@@ -731,6 +745,7 @@ result.save_as_json('cache/words.json')
 | 3. stable-ts align, large-v3 | 60–120 s | 15–30 min |
 | 4. Syllabify + assign | < 1 s | < 1 s |
 | 5. Export | < 1 s | < 1 s |
+| 6. Beats + key + chords, printable sheet | ~15 s | ~15 s |
 | **Total from a clean stem** | **~1.5–2.5 min** | **~16–31 min** |
 | **Total with separation** | **~3–5 min** | **~36–71 min** |
 

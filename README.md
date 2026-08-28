@@ -47,6 +47,7 @@ copyleft in the shipped binary, and there is a hard do-not-link list.
 | M5 | Lyrics end to end | **built** — faster-whisper timing + lyrics.txt alignment, lyric strip, word editing |
 | **M6** | Scoring, post-take review, take recording | **built** |
 | **M6+** | Generated exercises, chart editing, monitor level | **built** |
+| **M7** | The printable practice chart — bars, chords, melody, words | **built** |
 
 ---
 
@@ -584,6 +585,64 @@ depends on. Editing lyrics also flips `lyricSource` to `manual`, which removes t
 "auto-transcribed" badge, because once a human has checked the words leaving it up is its own
 kind of lie.
 
+### Taking the chart away from the screen
+
+Every build also writes **`chart.sheet.txt`** next to the chart: a printable practice chart,
+the page you put on the music stand and read with the app closed.
+
+```
+ 0:21  | 9   ·   ·   ·    | 10  ·   ·   ·    | 11  ·   ·   ·    | 12  ·   ·   ·    |
+       | G                | Em               | C                | D                |
+       |  D3────  F♯3 A3  | ─B3──── A3──G3   | E3───── G3─A3─B3 | ──A3───          |
+       |  hold   the line | stead-y     and  | slow    it  down | now              |
+```
+
+*(invented words — that is the format, not a real song)*
+
+Four rows to a line of music: bar numbers with a dot per beat, the chord where it changes, the
+melody, and the syllable sung on each note. Position across a bar is proportional to **time**,
+so a note halfway along a 4/4 bar falls on beat 3, and the dashes are how long a note is held.
+The times down the left are positions in the recording, so you can find your place in the
+audio. Any row that would be empty is dropped, which turns an instrumental into a plain chord
+chart, and a wordless song into notes alone. Note names follow the app — middle C is **C3** —
+so the page and the screen never disagree about what you just sang.
+
+**It is deliberately not engraved notation.** Turning a pitch track into note heads and stems
+means committing to a quantisation — deciding that a 0.31 s note *is* a dotted quaver — and
+being wrong about that on a page somebody is learning from is worse than useless, because
+engraved notation reads as authoritative. Time is what the pipeline measured, so time is what
+gets drawn.
+
+Bars, key and chords are not in `chart.json` at all: DESIGN.md §3 settled that format on
+absolute seconds and the runtime has no use for a bar line. They are measured from
+`backing.wav` when the sheet is written — beat tracking, a Krumhansl-Kessler key profile, and
+beat-synchronous chroma against chord templates, smoothed with a Viterbi pass and nudged
+towards the estimated key — and cached in `cache/harmony.json`. All of it is estimated, the page says so in its own footer, and
+[`python/practicechart/harmony.py`](python/practicechart/harmony.py) documents how each estimate
+fails. No audio in the folder? The page falls back to two-second cells labelled with timestamps
+rather than inventing bar lines nobody detected — a chart is only useful if bar 9 really is
+bar 9.
+
+Re-draw it any time, with different options:
+
+```bash
+practicechart sheet songs/<songId> --naming nashville --sevenths
+```
+
+| Option | Effect |
+|---|---|
+| `--part bass\|guitar\|piano\|drums` | draw that part's chart instead. A drum part prints hits (`x`), not pitches |
+| `--naming letters\|solfege\|nashville` | the app's own three vocabularies: `C♯3`, `di`, or `#1` |
+| `--beats-per-bar 3` | **nothing detects the time signature** — 4/4 is assumed, so say so for a waltz |
+| `--sevenths` | allow `7` / `m7` / `maj7` labels as well as plain major and minor |
+| `--no-chords` / `--no-octaves` | drop the chord row; print `C` rather than `C3` |
+| `--width` / `--cols-per-beat` | page width in columns, and how much room one beat gets |
+| `--ascii` | no box drawing, for a printer or console that mangles it |
+| `--stdout` | print the page instead of writing the file |
+
+`--no-sheet` on `build` and `add-song` skips the stage. It is the only part of a build that
+reads the backing track, and it costs ~15 s on a four-minute song (10–15× realtime, CPU).
+
 ## Build options
 
 | Option | Default | Effect |
@@ -649,7 +708,8 @@ kind of change DESIGN.md:375 warns against.
 | `practicechart import-stems <stemDir> <songDir>` | same, from a real multitrack — **better, when you have one** |
 | `practicechart separate <songDir>` | stage 0 only: `source.*` → `stems/vocals.wav` + `backing.wav` |
 | `practicechart f0 / notes / lyrics <songDir>` | stages 1 / 2 / 3 on their own |
-| `practicechart build <songDir>` | stages 0–5 over an existing song folder |
+| `practicechart build <songDir>` | stages 0–6 over an existing song folder |
+| `practicechart sheet <songDir>` | re-draw the printable `chart.sheet.txt` — see [above](#taking-the-chart-away-from-the-screen) |
 | `practicechart inspect <songDir>` | human summary of what came out, with a pitch sparkline |
 
 Every stage caches; `--force` recomputes, `-v` narrates.

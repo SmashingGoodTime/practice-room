@@ -11,6 +11,7 @@ DESIGN.md section 4:
       cache/words.json      # stage 3
       chart.json            # stage 5 - normative
       chart.ultrastar.txt   # stage 5 - editing sidecar
+      chart.sheet.txt       # stage 6 - the printable practice chart
       backing.wav
 
 Every path in a chart is stored relative to chart.json. The library root lives in
@@ -173,8 +174,21 @@ class SongPaths:
         return self.cache_dir / "words.json"
 
     @property
+    def harmony_json(self) -> Path:
+        """Beat grid, key and chords measured off the audio — see harmony.py.
+
+        A cache in the same sense as f0.npz: nothing in it is normative, and
+        deleting it costs one re-analysis."""
+        return self.cache_dir / "harmony.json"
+
+    @property
     def chart_json(self) -> Path:
         return self.root / "chart.json"
+
+    @property
+    def chart_sheet_txt(self) -> Path:
+        """The printable practice chart — see leadsheet.py."""
+        return self.root / "chart.sheet.txt"
 
     @property
     def chart_ultrastar_txt(self) -> Path:

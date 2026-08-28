@@ -34,6 +34,8 @@ namespace
         if (stage == "notes")    return "Finding the notes";
         if (stage == "lyrics")   return "Transcribing the lyrics - this one takes a while too";
         if (stage == "chart")    return "Writing the chart";
+        if (stage == "separate-parts") return "Separating this instrument's own part";
+        if (stage == "sheet")    return "Working out the key, the beat and the chords";
         return stage;
     }
 }

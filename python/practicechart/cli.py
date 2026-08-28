@@ -7,7 +7,8 @@
     practicechart f0       <songDir>  stage 1 only
     practicechart notes    <songDir>  stage 2 (segmentation)
     practicechart lyrics   <songDir>  stage 3 (word timing)
-    practicechart build    <songDir>   stages 0-5 -> chart.json + chart.ultrastar.txt
+    practicechart build    <songDir>   stages 0-6 -> chart.json + both sidecars
+    practicechart sheet    <songDir>   stage 6: the printable practice chart
     practicechart inspect  <songDir>   human summary of what came out
 
 Every stage caches to songs/<songId>/cache/ and is independently re-runnable;
@@ -700,6 +701,7 @@ def _pipeline(
     no_lyrics: bool,
     model: str,
     separate: bool,
+    no_sheet: bool = False,
     separator_model: Optional[str] = None,
     separator_python: Optional[str] = None,
     title: Optional[str] = None,
@@ -767,7 +769,63 @@ def _pipeline(
         write_ultrastar(chart, str(song.chart_ultrastar_txt))
         rep.log(f"wrote {song.chart_ultrastar_txt}")
 
+    if not no_sheet:
+        _abort_if_cancelled(stop)
+        rep.stage("sheet")
+        try:
+            path = _write_practice_sheet(song, chart, song.chart_json, rep, force=force)
+            rep.log(f"wrote {path}")
+        except Exception as exc:                   # noqa: BLE001 - never fatal
+            rep.log(f"could not write the practice sheet ({type(exc).__name__}: {exc}). "
+                    f"The chart itself is fine; 'practicechart sheet' will retry.")
+
     return chart
+
+
+def _write_practice_sheet(
+    song: SongPaths,
+    chart: Chart,
+    chart_path: Path,
+    rep: Reporter,
+    *,
+    part: str = "voice",
+    force: bool = False,
+    options: Optional["SheetOptions"] = None,
+    beats_per_bar: int = 4,
+    vocabulary: str = "basic",
+) -> Optional[Path]:
+    """Stage 6 - the printable practice chart, next to the chart it describes.
+
+    The harmony analysis is best-effort by design (harmony.py): a song folder
+    with no backing track and no source recording still gets a sheet, laid out
+    in seconds instead of bars. Losing the bar lines costs some readability;
+    refusing to write the page at all would cost the whole feature to a song
+    somebody imported as a bare stem.
+    """
+    from .leadsheet import SheetOptions, sheet_path_for, write_sheet
+
+    opts = options or SheetOptions()
+    opts.percussion = (part == "drums")
+    context = _sheet_context(song, rep, force=force, beats_per_bar=beats_per_bar,
+                             vocabulary=vocabulary)
+
+    path = sheet_path_for(chart_path)
+    write_sheet(chart, path, context, opts, part=part)
+    return path
+
+
+def _sheet_context(song: SongPaths, rep: Reporter, *, force: bool = False,
+                   beats_per_bar: int = 4, vocabulary: str = "basic"):
+    """The beat grid, key and chords, or None if they could not be measured."""
+    try:
+        from .harmony import harmony_for_song
+
+        return harmony_for_song(song, force=force, beats_per_bar=beats_per_bar,
+                                vocabulary=vocabulary, progress=rep.say)
+    except Exception as exc:                       # noqa: BLE001 - never fatal
+        rep.log(f"no beat grid or chords ({type(exc).__name__}: {exc}); "
+                f"the sheet will be laid out in seconds")
+        return None
 
 
 def _report_chart(song: SongPaths, chart: Chart, rep: Reporter) -> None:
@@ -790,6 +848,8 @@ def _report_chart(song: SongPaths, chart: Chart, rep: Reporter) -> None:
                f"{len(chart.phrases)} phrases)")
     if song.chart_ultrastar_txt.exists():
         click.echo(f"wrote {song.chart_ultrastar_txt}")
+    if song.chart_sheet_txt.exists():
+        click.echo(f"wrote {song.chart_sheet_txt} - print this one")
     if chart.warnings:
         click.echo(click.style(f"{len(chart.warnings)} warning(s) - see "
                                f"'practicechart inspect {song.root}'", fg="yellow"))
@@ -866,6 +926,7 @@ def _pipeline_part(
     force: bool,
     phrase_gap: float,
     separate: bool,
+    no_sheet: bool = False,
     separator_python: Optional[str] = None,
     cancel: Optional[Callable[[], bool]] = None,
 ) -> "PartChartResult":
@@ -891,10 +952,25 @@ def _pipeline_part(
     rep.stage("chart")
 
     if part == "drums":
-        return build_drums_part(song, rep.say, force=force, phrase_gap=phrase_gap)
+        result = build_drums_part(song, rep.say, force=force, phrase_gap=phrase_gap)
+    else:
+        result = build_pitched_part(song, part, rep.say,
+                                    force=force, phrase_gap=phrase_gap)
 
-    return build_pitched_part(song, part, rep.say,
-                              force=force, phrase_gap=phrase_gap)
+    if not no_sheet:
+        rep.stage("sheet")
+        try:
+            # PartChartResult carries the path, not the Chart; re-reading it is
+            # a few milliseconds and keeps this the only reader of that file.
+            part_chart = Chart.read_json(result.chart_path)
+            path = _write_practice_sheet(song, part_chart, Path(result.chart_path),
+                                         rep, part=part, force=force)
+            rep.log(f"wrote {path}")
+        except Exception as exc:                   # noqa: BLE001 - never fatal
+            rep.log(f"could not write the practice sheet ({type(exc).__name__}: {exc}). "
+                    f"The chart itself is fine; 'practicechart sheet' will retry.")
+
+    return result
 
 
 def _separation_options(func):
@@ -947,6 +1023,9 @@ def _part_option(func):
                    "until forced alignment lands).")
 @click.option("--no-ultrastar", is_flag=True, default=False,
               help="Skip the lossy chart.ultrastar.txt sidecar.")
+@click.option("--no-sheet", is_flag=True, default=False,
+              help="Skip the printable chart.sheet.txt. Saves the beat/chord analysis, "
+                   "which is the only part of a build that reads the backing track.")
 @_lyric_options
 @_separation_options
 @click.option("--progress-json", is_flag=True, default=False,
@@ -957,10 +1036,10 @@ def _part_option(func):
                    "separator running in its own venv.")
 @click.pass_context
 def cmd_build(ctx: click.Context, song_dir: str, force: bool, verbose: bool,
-              part: str, phrase_gap: float, no_ultrastar: bool, no_lyrics: bool,
-              model: str, no_separate: bool, separator_model: Optional[str],
-              separator_python: Optional[str], progress_json: bool,
-              cancel_file: Optional[Path]) -> None:
+              part: str, phrase_gap: float, no_ultrastar: bool, no_sheet: bool,
+              no_lyrics: bool, model: str, no_separate: bool,
+              separator_model: Optional[str], separator_python: Optional[str],
+              progress_json: bool, cancel_file: Optional[Path]) -> None:
     """Full pipeline - writes chart.json (or chart-<part>.json) + sidecars.
 
     Runs stage 0 (separation) automatically when the folder has a source
@@ -971,13 +1050,13 @@ def cmd_build(ctx: click.Context, song_dir: str, force: bool, verbose: bool,
     song = _resolve_song(song_dir)
 
     if part != "voice":
-        rep = Reporter(["separate-parts", "chart"], json_mode=progress_json,
-                       verbose=verbose)
+        part_stages = ["separate-parts", "chart"] + ([] if no_sheet else ["sheet"])
+        rep = Reporter(part_stages, json_mode=progress_json, verbose=verbose)
         stop = _cancel_check(cancel_file)
         result = _guard(rep, lambda: _pipeline_part(
             song, rep, part=part, force=force, phrase_gap=phrase_gap,
-            separate=not no_separate, separator_python=separator_python,
-            cancel=stop))
+            separate=not no_separate, no_sheet=no_sheet,
+            separator_python=separator_python, cancel=stop))
         _report_part_chart(song, result, rep)
         return
 
@@ -987,15 +1066,121 @@ def cmd_build(ctx: click.Context, song_dir: str, force: bool, verbose: bool,
         stages.insert(0, "separate")
     if not no_lyrics:
         stages.insert(-1, "lyrics")
+    if not no_sheet:
+        stages.append("sheet")
 
     rep = Reporter(stages, json_mode=progress_json, verbose=verbose)
     stop = _cancel_check(cancel_file)
     chart = _guard(rep, lambda: _pipeline(
         song, rep, force=force, phrase_gap=phrase_gap, no_ultrastar=no_ultrastar,
-        no_lyrics=no_lyrics, model=model, separate=separate,
+        no_lyrics=no_lyrics, model=model, separate=separate, no_sheet=no_sheet,
         separator_model=separator_model, separator_python=separator_python,
         cancel=stop))
     _report_chart(song, chart, rep)
+
+
+# ------------------------------------------------------------------- stage 6
+
+@main.command("sheet")
+@_song_arg
+@_flags
+@click.option("--part", default="voice",
+              type=click.Choice(["voice", "bass", "guitar", "piano", "drums"]),
+              show_default=True,
+              help="Which chart in the folder to draw: chart.json, or chart-<part>.json.")
+@click.option("--naming", default="letters",
+              type=click.Choice(["letters", "solfege", "nashville"]), show_default=True,
+              help="Note vocabulary, the same three the app teaches: letters (C, F#), "
+                   "movable-do solfege, or Nashville numbers. The last two are relative "
+                   "to the key and fall back to letters when no key was estimated.")
+@click.option("--beats-per-bar", default=4, show_default=True,
+              help="Time signature numerator. NOTHING HERE DETECTS IT - 4/4 is assumed, "
+                   "so pass 3 for a waltz and check the bar lines against the record.")
+@click.option("--sevenths", is_flag=True, default=False,
+              help="Allow 7 / m7 / maj7 chord labels as well as plain major and minor. "
+                   "More expressive, and more ways to be wrong.")
+@click.option("--no-chords", is_flag=True, default=False,
+              help="Leave the chord row out entirely.")
+@click.option("--no-octaves", is_flag=True, default=False,
+              help="Print C rather than C3 - narrower, and enough when you are reading "
+                   "the shape of a line rather than its pitch.")
+@click.option("--width", default=96, show_default=True, help="Page width in columns.")
+@click.option("--cols-per-beat", default=4, show_default=True,
+              help="Minimum columns per beat. Raise it for a busy song, lower it to fit "
+                   "more bars on a line.")
+@click.option("--max-bars-per-line", default=8, show_default=True,
+              help="Never put more than this many bars on one line.")
+@click.option("--section-gap", default=8.0, show_default=True,
+              help="Seconds of nothing sung that starts a new numbered SECTION.")
+@click.option("--ascii", "ascii_only", is_flag=True, default=False,
+              help="Pure ASCII, for a printer or a console that mangles box drawing.")
+@click.option("--out", default=None, type=click.Path(dir_okay=False, path_type=Path),
+              help="Write here instead of next to the chart.")
+@click.option("--stdout", "to_stdout", is_flag=True, default=False,
+              help="Print the page instead of writing a file.")
+@click.pass_context
+def cmd_sheet(ctx: click.Context, song_dir: str, force: bool, verbose: bool, part: str,
+              naming: str, beats_per_bar: int, sevenths: bool, no_chords: bool,
+              no_octaves: bool, width: int, cols_per_beat: int, max_bars_per_line: int,
+              section_gap: float, ascii_only: bool, out: Optional[Path],
+              to_stdout: bool) -> None:
+    """Stage 6 - the printable practice chart: bars, chords, melody, words.
+
+    Written next to the chart it describes, as chart.sheet.txt (or
+    chart-bass.sheet.txt and so on). Everything on it except the notes and the
+    words is ESTIMATED from the audio - see the page's own footer, and
+    practicechart/harmony.py for how wrong each estimate can be.
+    """
+    from .leadsheet import SheetOptions, render_sheet, sheet_path_for, write_sheet
+    from .parts import part_chart_path
+
+    force, verbose = _merged(ctx, force, verbose)
+    song = _resolve_song(song_dir)
+    chart_path = song.chart_json if part == "voice" else part_chart_path(song, part)
+
+    if not chart_path.exists():
+        raise click.ClickException(
+            f"no chart at {chart_path} - run 'practicechart build {song.root}"
+            f"{'' if part == 'voice' else f' --part {part}'}' first."
+        )
+
+    chart = Chart.read_json(chart_path)
+    options = SheetOptions(
+        width=max(40, int(width)),
+        colsPerBeat=max(1, int(cols_per_beat)),
+        maxBarsPerLine=max(1, int(max_bars_per_line)),
+        naming=naming,
+        octaves=not no_octaves,
+        chords=not no_chords,
+        ascii=ascii_only,
+        percussion=(part == "drums"),
+        sectionGapSeconds=float(section_gap),
+    )
+
+    rep = Reporter(["sheet"], verbose=verbose)
+    context = _sheet_context(song, rep, force=force, beats_per_bar=int(beats_per_bar),
+                             vocabulary="sevenths" if sevenths else "basic")
+
+    if to_stdout:
+        try:
+            click.echo(render_sheet(chart, context, options, part=part))
+        except UnicodeEncodeError:
+            # Some Windows consoles misreport their encoding. The FILE is always
+            # UTF-8; only the echo needs saving.
+            options.ascii = True
+            click.echo(render_sheet(chart, context, options, part=part))
+        return
+
+    target = Path(out) if out is not None else sheet_path_for(chart_path)
+    write_sheet(chart, target, context, options, part=part)
+
+    if context is not None and context.has_grid():
+        key = context.key_name(ascii_only=True) or "key unknown"
+        detail = (f"{key}, {context.bpm:.0f} BPM, {beats_per_bar}/4 assumed, "
+                  f"{len([c for c in context.chords if c.is_chord])} chord changes")
+    else:
+        detail = "no beat grid - laid out in seconds"
+    click.echo(f"{target}: {detail}")
 
 
 # ------------------------------------------------------------------- inspect
@@ -1468,6 +1653,9 @@ def _ingest_audio(audio: Path, song: SongPaths, force: bool,
               help="Silence in seconds that starts a new phrase.")
 @click.option("--no-ultrastar", is_flag=True, default=False,
               help="Skip the lossy chart.ultrastar.txt sidecar.")
+@click.option("--no-sheet", is_flag=True, default=False,
+              help="Skip the printable chart.sheet.txt. Saves the beat/chord analysis, "
+                   "which is the only part of a build that reads the backing track.")
 @_lyric_options
 @_separation_options
 @click.option("--progress-json", is_flag=True, default=False,
@@ -1481,9 +1669,10 @@ def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
                  force: bool, verbose: bool, part: str, song_id: Optional[str],
                  library: Optional[Path], lyrics_file: Optional[Path],
                  title: Optional[str], artist: Optional[str], phrase_gap: float,
-                 no_ultrastar: bool, no_lyrics: bool, model: str, no_separate: bool,
-                 separator_model: Optional[str], separator_python: Optional[str],
-                 progress_json: bool, cancel_file: Optional[Path]) -> None:
+                 no_ultrastar: bool, no_sheet: bool, no_lyrics: bool, model: str,
+                 no_separate: bool, separator_model: Optional[str],
+                 separator_python: Optional[str], progress_json: bool,
+                 cancel_file: Optional[Path]) -> None:
     """One audio file in, a playable song folder out.
 
         practicechart add-song "D:\\music\\Mr Brightside.mp3"
@@ -1515,6 +1704,8 @@ def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
         stages = ["ingest", "separate-parts", "chart"]
         if not no_separate:
             stages.insert(1, "separate")
+        if not no_sheet:
+            stages.append("sheet")
 
         rep = Reporter(stages, json_mode=progress_json,
                        verbose=verbose or not progress_json)
@@ -1529,6 +1720,7 @@ def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
 
             return _pipeline_part(song, rep, part=part, force=force,
                                   phrase_gap=phrase_gap, separate=not no_separate,
+                                  no_sheet=no_sheet,
                                   separator_python=separator_python, cancel=stop)
 
         result = _guard(rep, run_part)      # type: ignore[assignment]
@@ -1544,6 +1736,8 @@ def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
         stages.insert(1, "separate")
     if not no_lyrics:
         stages.insert(-1, "lyrics")
+    if not no_sheet:
+        stages.append("sheet")
 
     rep = Reporter(stages, json_mode=progress_json, verbose=verbose or not progress_json)
     stop = _cancel_check(cancel_file)
@@ -1572,7 +1766,8 @@ def cmd_add_song(ctx: click.Context, audio_file: Path, song_dir: Optional[Path],
         # separate_song() decides for itself whether that stem is one of ours.
         return _pipeline(song, rep, force=force, phrase_gap=phrase_gap,
                          no_ultrastar=no_ultrastar, no_lyrics=no_lyrics, model=model,
-                         separate=not no_separate, separator_model=separator_model,
+                         separate=not no_separate, no_sheet=no_sheet,
+                         separator_model=separator_model,
                          separator_python=separator_python,
                          title=title or guessed_title,
                          artist=artist or guessed_artist,
