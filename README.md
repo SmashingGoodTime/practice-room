@@ -34,6 +34,44 @@ copyleft in the shipped binary, and there is a hard do-not-link list.
 
 ---
 
+## Practice controls and edit recovery
+
+Open the **...** menu while a chart is loaded:
+
+- **Playback speed:** 50%, 75%, 90%, 100%, 110%, 125%, or 150%, with pitch preserved.
+- **Transpose:** up or down one octave. Audio, guide, note targets, and scoring move together.
+- **Count in:** off, 2, 4, or 8 beats before playback and each loop repeat. Uses the song BPM
+  (120 BPM when the chart has none), adjusted for playback speed. Recording starts directly
+  without a count-in so the recorded file begins at its stated chart position.
+
+Speed/key changes pause playback while audio is prepared in the background. Press Play
+when preparation finishes. Existing takes are saved but removed from Listen when the
+practice settings change, since they belong to the previous speed/key. The WAV sidecar
+records the speed and transposition used. Temporary practice audio is removed when released.
+
+Pausing, seeking, or looping ends an active recording and saves that continuous segment.
+Press Rec again for the next segment. Reviewing a take does not rewrite its results or
+append duplicate history. A fresh unrecorded attempt never replaces a recording's scores.
+
+Chart editing has **Undo** / **Redo**, **Ctrl+Z**, **Ctrl+Shift+Z** (or **Ctrl+Y**), and
+**Ctrl+S**. Text fields retain their own text undo. Edits are also saved as recovery drafts
+under the app's `drafts/` folder. Reopening the same source restores a matching draft;
+**... > Recover edited chart...** also offers drafts from generated exercises or changed
+source files. **Save chart** updates the original file and removes the draft. Entering
+Edit restores the original key so practice transposition cannot accidentally become an edit.
+
+`PRACTICE_ROOM_DATA` can point to an absolute directory for portable settings or isolated
+tests. Without it, the normal per-user PracticeRoom data directory is used.
+
+The C++ suite now includes transport, recording/review, undo/draft recovery, import
+cancellation, and signal-based pitch/time tests:
+
+```sh
+cmake -S . -B build-windows -DPR_BUILD_TESTS=ON
+cmake --build build-windows --config Release
+ctest --test-dir build-windows -C Release --output-on-failure
+```
+
 ## Milestone status
 
 | | | Status |

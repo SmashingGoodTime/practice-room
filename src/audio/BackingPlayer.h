@@ -122,7 +122,7 @@ public:
         take has no backing track but does have an authoritative clock, and
         running the highway off the audio-stream clock in that case would let
         the take drift against the notes it is being compared to. */
-    bool ownsClock() const noexcept { return hasTrack() || hasTake(); }
+    bool ownsClock() const noexcept { return hasTrack() || (hasTake() && getTakeGain() > 0.0f); }
 
     /** Linear gain for the reference vocal. 0 == off (the default). */
     void setReferenceGain (float g) noexcept { referenceDeck.setGain (g); }
@@ -149,7 +149,11 @@ public:
     }
 
     //==========================================================================
-    void start();
+    void start (int countInBeats = 0, double bpm = 120.0);
+    void setPlaybackSpeed (double speed) noexcept { playbackSpeed.store (juce::jlimit (0.5, 1.5, speed)); }
+    double getPlaybackSpeed() const noexcept { return playbackSpeed.load(); }
+    bool isCountingIn() const noexcept { return remainingBeats.load() > 0; }
+    int getCountInBeatsRemaining() const noexcept { return remainingBeats.load(); }
     void stop();
     void setPosition (double seconds);
 
@@ -164,7 +168,7 @@ public:
 
     double getLengthSeconds() const noexcept
     {
-        return lengthSeconds.load (std::memory_order_relaxed);
+        return lengthSeconds.load (std::memory_order_relaxed) * getPlaybackSpeed();
     }
 
     /** True once playback has run past the end of the file. */
@@ -210,7 +214,6 @@ private:
         /** Caller must hold the source lock. */
         void clear()
         {
-            transport.stop();
             transport.setSource (nullptr);
             source.reset();
             loaded.store (false, std::memory_order_relaxed);
@@ -226,7 +229,7 @@ private:
 
     /** AUDIO THREAD. Pulls a deck and mixes it into mixScratch at its gain.
         Pulled every block even when silent — see the comment in the .cpp. */
-    void renderDeck (Deck&, int numSamples) noexcept;
+    void renderDeck (Deck&, int numSamples, int offset = 0) noexcept;
 
     static std::unique_ptr<juce::MemoryAudioSource> makeMemorySource (const juce::AudioBuffer<float>&);
 
@@ -243,6 +246,10 @@ private:
 
     /** Chart time the loaded take began at. See loadTake(). */
     double takeOffsetSeconds = 0.0;
+    std::atomic<double> playbackSpeed { 1.0 };
+    std::atomic<int> remainingBeats { 0 };
+    juce::int64 countInSamples = 0, countInElapsed = 0;
+    double samplesPerBeat = 24000.0;
 
     /** Guards every access to transport/readerSource and both decks. The audio
         thread only ever TRIES to take it. */

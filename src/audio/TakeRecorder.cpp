@@ -179,7 +179,8 @@ bool TakeRecorder::writeSidecar (const juce::File& takeFile,
                                  const juce::String& songTitle,
                                  float percentInTune,
                                  float meanCents,
-                                 const juce::String& headline)
+                                 const juce::String& headline,
+                                 double playbackSpeed, int transposeSemitones)
 {
     if (! takeFile.existsAsFile())
         return false;
@@ -196,6 +197,8 @@ bool TakeRecorder::writeSidecar (const juce::File& takeFile,
     obj->setProperty ("percentInTune", juce::roundToInt (percentInTune * 100.0f));
     obj->setProperty ("meanCents", juce::roundToInt (meanCents));
     obj->setProperty ("summary", headline);
+    obj->setProperty ("playbackSpeed", playbackSpeed);
+    obj->setProperty ("transposeSemitones", transposeSemitones);
 
     return sidecarFor (takeFile).replaceWithText (juce::JSON::toString (juce::var (obj.get()), false, 4));
 }

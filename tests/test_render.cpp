@@ -1109,29 +1109,20 @@ int main()
                "the reason must not vanish before it is read");
     }
 
-    //==========================================================================
-    // Finding the venv. The importer walks up from the executable looking for
-    // .venv/Scripts/python.exe; this test binary sits at the same depth as the
-    // Standalone, so if it resolves here it resolves there.
-    //==========================================================================
+    // Discovery is tested with a configured fixture. A GUI render test must
+    // not depend on a developer having installed the Python analysis models.
+    // Probe execution and timeout behavior are covered by pr_integration_tests.
     {
-        const auto python = pr::SongImporter::findInterpreter();
-
-        check (python.existsAsFile(),
-               "import: the practicechart interpreter is discoverable",
-               python == juce::File() ? juce::String ("NOT FOUND - walked up from ")
-                                          + juce::File::getSpecialLocation (
-                                              juce::File::currentExecutableFile).getFullPathName()
-                                      : python.getFullPathName());
-
-        if (python.existsAsFile())
-        {
-            juce::String pythonError;
-            check (pr::SongImporter::checkInterpreter (python, pythonError),
-                   "import: 'practicechart' is installed in it",
-                   pythonError.isEmpty() ? juce::String ("import practicechart succeeded")
-                                         : pythonError);
-        }
+        const auto settingsFile = pr::SongImporter::getSettingsFile();
+        const bool existed = settingsFile.existsAsFile();
+        const auto oldSettings = settingsFile.loadFileAsString();
+        juce::TemporaryFile fixture (".python-fixture");
+        fixture.getFile().replaceWithText ("interpreter discovery fixture");
+        pr::SongImporter::setInterpreter (fixture.getFile());
+        check (pr::SongImporter::findInterpreter() == fixture.getFile(),
+               "import: the configured interpreter is discoverable");
+        if (existed) settingsFile.replaceWithText (oldSettings);
+        else settingsFile.deleteFile();
     }
 
     //==========================================================================

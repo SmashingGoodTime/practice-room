@@ -74,6 +74,9 @@ public:
     void refresh();
 
     void applyTheme();
+    void commitPendingEdits();
+    void undo();
+    void redo();
 
     /** Something about the chart changed and the highway needs repainting. */
     std::function<void()> onChartEdited;
@@ -119,6 +122,7 @@ private:
     /** True while refresh() is writing into the controls, so their own change
         callbacks do not write straight back into the chart. */
     bool updating = false;
+    bool wordDirty = false, phraseDirty = false;
 
     juce::Label  positionLabel;
     juce::Label  pitchLabel;
@@ -139,6 +143,8 @@ private:
     juce::ComboBox   typeBox;
     juce::TextButton deleteButton { "Delete" };
     juce::TextButton insertButton { "Insert" };
+    juce::TextButton undoButton { "Undo" };
+    juce::TextButton redoButton { "Redo" };
     juce::TextButton saveButton   { "Save chart" };
 
     juce::Label      syllableCaption;

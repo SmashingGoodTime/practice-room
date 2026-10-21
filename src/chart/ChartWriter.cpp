@@ -93,7 +93,7 @@ juce::var ChartWriter::toJson (const Chart& chart, const juce::var& originalJson
         note->setProperty ("id", n.id);
         note->setProperty ("startSeconds", n.startSeconds);
         note->setProperty ("durationSeconds", n.durationSeconds);
-        note->setProperty ("midi", n.midi);
+        note->setProperty ("midi", n.midi - chart.getPracticeTransposition());
         note->setProperty ("centsOffset", (double) n.centsOffset);
         note->setProperty ("type", noteTypeToString (n.type));
 

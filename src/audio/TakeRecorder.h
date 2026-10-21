@@ -97,7 +97,8 @@ public:
                               const juce::String& songTitle,
                               float percentInTune,
                               float meanCents,
-                              const juce::String& headline);
+                              const juce::String& headline,
+                              double playbackSpeed = 1.0, int transposeSemitones = 0);
 
     /** Reads the startChartSeconds back out of a take's sidecar, or 0 when
         there is not one. */

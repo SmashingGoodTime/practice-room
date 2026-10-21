@@ -86,8 +86,10 @@ public:
     static juce::File getSettingsFile();
 
     /** True when an interpreter exists AND `import practicechart` succeeds in it.
-        Runs the child synchronously; it returns in well under a second. */
-    static bool checkInterpreter (const juce::File& python, juce::String& error);
+        Call off the message thread. The deadline and cancellation are checked
+        independently of child output. */
+    static bool checkInterpreter (const juce::File& python, juce::String& error,
+                                  std::function<bool()> cancelled = {}, int timeoutMs = 20000);
 
     /** Extensions offered by the file chooser. Video containers are included
         because the CLI demuxes them with ffmpeg. */

@@ -225,6 +225,8 @@ MainComponent::MainComponent (AudioEngine& p)
     editPanel.onSeekTo          = [this] (double t) { seekSong (t); };
     editPanel.onSave            = [this] { saveChart(); };
 
+    practiceAudio.onFinished = [this] (auto result) { finishPracticePreparation (std::move (result)); };
+
     importer.onProgress = [this] (const SongImporter::Progress& p)
     {
         importOverlay.setProgress (p.percent, p.message);
@@ -422,7 +424,7 @@ MainComponent::MainComponent (AudioEngine& p)
     reviewButton.setTooltip ("How the take went: where you were flat or sharp, which "
                              "phrases went worst, and which interval to practise.");
     reviewButton.setEnabled (false);
-    reviewButton.onClick = [this] { showReview(); };
+    reviewButton.onClick = [this] { endTake (false); };
     addChildComponent (reviewButton);
 
     restartButton.setTooltip ("Back to the start of the chart");
@@ -583,6 +585,9 @@ MainComponent::MainComponent (AudioEngine& p)
 MainComponent::~MainComponent()
 {
     vblank = {};                       // stop callbacks before anything is torn down
+    preserveDraft();
+    practiceAudio.onFinished = nullptr;
+    practiceAudio.cancel();
 
     // Hand the window back its title bar and its old size. Kiosk mode belongs
     // to the Desktop, not to this editor, so leaving it set on the way out
@@ -621,6 +626,9 @@ MainComponent::~MainComponent()
     // window, which for a file being written is the wrong answer: closing the
     // editor is the user's way of saying they have finished.
     stopRecording();
+
+    engine.getBackingPlayer().unload();
+    practiceRender.reset();
 
     // The highway holds a pointer to the scorer, and both die with this object;
     // clear it anyway so a future reordering of members cannot leave the
@@ -1164,6 +1172,12 @@ void MainComponent::onVBlank()
         const auto dt = juce::jlimit (0.0, 0.25, lastEstimateTime - lastAnimationStream);
         lastAnimationStream = lastEstimateTime;
 
+        // Re-anchor before mapping samples on the first frame after count-in.
+        const bool countNow = engine.getBackingPlayer().isCountingIn();
+        if (countingIn && ! countNow)
+            songAnchorStream = lastEstimateTime - pausedChartTime / practiceSpeed;
+        countingIn = countNow;
+
         // Tie the two clocks together for this frame.
         //
         // The newest estimate describes the CENTRE of its analysis window, so
@@ -1176,7 +1190,7 @@ void MainComponent::onVBlank()
         // LATENCY COMPENSATION, and the two halves do different jobs.
         //
         // The mapping this sets up is
-        //     chartTime = chartNow + (sampleStreamTime - streamNow)
+        //     chartTime = chartNow + (sampleStreamTime - streamNow) * practiceSpeed
         //
         // OUTPUT latency comes off chartNow, so the whole timeline — the
         // now-line the singer watches AND every mic sample mapped through it —
@@ -1193,7 +1207,7 @@ void MainComponent::onVBlank()
         // because a sung note is late by both legs: the cue that prompted it
         // arrived late, and the reply took time to come back.
         highway.setClock (lastEstimateTime + kWindowCentreLag + inputLatencySeconds,
-                          perceivedChartTime());
+                          perceivedChartTime(), practiceSpeed);
         highway.tickAnimation (dt);
 
         //------------------------------------------------------------------
@@ -1203,7 +1217,7 @@ void MainComponent::onVBlank()
         // mic is then hearing a room with a recording in it, and crediting that
         // to the singer would report a performance nobody gave.
         //------------------------------------------------------------------
-        if (songPlaying && ! listeningBack)
+        if (songPlaying && ! listeningBack && ! countNow)
         {
             for (int i = 0; i < n; ++i)
             {
@@ -1371,6 +1385,17 @@ void MainComponent::updateFooter()
              << " (not scoring)";
     }
 
+    if (practiceAudio.isBusy())
+        text << "   |   Preparing practice audio...";
+    else if (inChartMode())
+    {
+        text << "   |   " << juce::roundToInt (practiceSpeed * 100.0) << "% speed";
+        if (chart->getPracticeTransposition() != 0)
+            text << "   |   transpose " << chart->getPracticeTransposition() << " semitones";
+        if (engine.getBackingPlayer().isCountingIn())
+            text << "   |   Count in: " << engine.getBackingPlayer().getCountInBeatsRemaining();
+    }
+
     if (inChartMode() && chart->isModified())
         text << "   |   chart edited, not saved";
 
@@ -1428,7 +1453,8 @@ double MainComponent::currentChartTime() const noexcept
         return backing.getPositionSeconds();
 
     // No transport: fall back to the audio-stream clock.
-    return songPlaying ? (lastEstimateTime - songAnchorStream) : pausedChartTime;
+    return songPlaying && ! backing.isCountingIn()
+        ? (lastEstimateTime - songAnchorStream) * practiceSpeed : pausedChartTime;
 }
 
 double MainComponent::perceivedChartTime() const noexcept
@@ -1438,12 +1464,12 @@ double MainComponent::perceivedChartTime() const noexcept
     // but not yet heard, and clamping would park the now-line while the audio
     // ran on, putting the highway ahead of the music at exactly the moment the
     // singer is trying to find the first entry.
-    return currentChartTime() - outputLatencySeconds;
+    return currentChartTime() - outputLatencySeconds * practiceSpeed;
 }
 
 void MainComponent::setSongPlaying (bool shouldPlay)
 {
-    if (shouldPlay == songPlaying || ! inChartMode())
+    if (shouldPlay == songPlaying || ! inChartMode() || (shouldPlay && practiceAudio.isBusy()))
         return;
 
     auto& backing = engine.getBackingPlayer();
@@ -1462,23 +1488,25 @@ void MainComponent::setSongPlaying (bool shouldPlay)
         if (! listeningBack)
         {
             haveLastTakeSummary = false;
+            summaryTakeFile = {};
             reviewButton.setEnabled (false);
         }
 
         // Re-anchor so the chart resumes exactly where it paused.
-        songAnchorStream = lastEstimateTime - pausedChartTime;
+        songAnchorStream = lastEstimateTime - pausedChartTime / practiceSpeed;
         songPlaying = true;
 
-        if (backing.hasAnyAudio())
-            backing.start();
+        backing.start (listeningBack || engine.getTakeRecorder().isRecording() ? 0 : countInBeats,
+                       countInBpm());
+        countingIn = backing.isCountingIn();
     }
     else
     {
+        stopRecording();
         pausedChartTime = currentChartTime();
         songPlaying = false;
 
-        if (backing.hasAnyAudio())
-            backing.stop();
+        backing.stop();
     }
 
     playButton.setButtonText (songPlaying ? "Pause" : "Play");
@@ -1486,11 +1514,13 @@ void MainComponent::setSongPlaying (bool shouldPlay)
 
 void MainComponent::seekSong (double chartSeconds)
 {
-    if (! inChartMode())
+    if (! inChartMode() || practiceAudio.isBusy())
         return;
 
+    // A WAV has one continuous timeline. Finish it before a seek or loop wrap.
+    stopRecording();
     pausedChartTime  = juce::jmax (0.0, chartSeconds);
-    songAnchorStream = lastEstimateTime - pausedChartTime;
+    songAnchorStream = lastEstimateTime - pausedChartTime / practiceSpeed;
 
     engine.getBackingPlayer().setPosition (pausedChartTime);
 
@@ -1510,7 +1540,7 @@ void MainComponent::seekSong (double chartSeconds)
     // Perceived, to match what the next vblank's setClock will put here. Using
     // the raw seek target instead would show the offset as a visible jump the
     // instant playback started.
-    highway.setNowTime (pausedChartTime - outputLatencySeconds);
+    highway.setNowTime (pausedChartTime - outputLatencySeconds * practiceSpeed);
     highway.repaint();
 }
 
@@ -1609,6 +1639,8 @@ bool MainComponent::applyLoopWrap()
         return false;
 
     seekSong (loopStartSeconds);
+    engine.getBackingPlayer().start (countInBeats, countInBpm());
+    countingIn = engine.getBackingPlayer().isCountingIn();
     return true;
 }
 
@@ -1709,8 +1741,23 @@ void MainComponent::setFullScreen (bool shouldBeFullScreen)
         top->setBounds (windowedBounds);
 }
 
-bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component*)
+bool MainComponent::keyPressed (const juce::KeyPress& key, juce::Component* origin)
 {
+    if (editMode && key.getModifiers().isCommandDown())
+    {
+        bool editingText = false;
+        for (auto* c = origin; c != nullptr; c = c->getParentComponent())
+            editingText = editingText || dynamic_cast<juce::TextEditor*> (c) != nullptr;
+        const auto code = key.getKeyCode();
+        if (code == 'S') { saveChart(); return true; }
+        if (! editingText && code == 'Z')
+        {
+            if (key.getModifiers().isShiftDown()) editPanel.redo();
+            else editPanel.undo();
+            return true;
+        }
+        if (! editingText && code == 'Y') { editPanel.redo(); return true; }
+    }
     if (key == juce::KeyPress::F11Key)
     {
         toggleFullScreen();
@@ -1746,9 +1793,30 @@ void MainComponent::showOverflowMenu()
     menu.setLookAndFeel (&lookAndFeel);
 
     menu.addItem (1, "Add song...", ! importer.isBusy());
+    menu.addItem (15, "Recover edited chart...", ! drafts.list().isEmpty());
 
     if (inChartMode())
         menu.addItem (2, "Edit chart", true, editMode);
+
+    if (inChartMode())
+    {
+        juce::PopupMenu speeds, keys, count;
+        const double rates[] = { 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5 };
+        for (int i = 0; i < 7; ++i)
+            speeds.addItem (100 + i, juce::String (juce::roundToInt (rates[i] * 100.0)) + "%",
+                            ! practiceAudio.isBusy(), practiceSpeed == rates[i]);
+        for (int shift = -12; shift <= 12; ++shift)
+            keys.addItem (200 + shift + 12, shift == 0 ? "Original key" :
+                (shift > 0 ? "+" : "") + juce::String (shift) + " semitones",
+                ! practiceAudio.isBusy(), chart->getPracticeTransposition() == shift);
+        const int beats[] = { 0, 2, 4, 8 };
+        for (int i = 0; i < 4; ++i)
+            count.addItem (300 + i, beats[i] == 0 ? "Off" : juce::String (beats[i]) + " beats",
+                           true, countInBeats == beats[i]);
+        menu.addSubMenu ("Playback speed", speeds);
+        menu.addSubMenu ("Transpose", keys);
+        menu.addSubMenu ("Count in (" + juce::String (countInBpm(), 0) + " bpm)", count);
+    }
 
     if (chartIsExercise)
         menu.addItem (6, "How to play this exercise");
@@ -1787,7 +1855,26 @@ void MainComponent::showOverflowMenu()
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (overflowButton),
                         [this] (int result)
                         {
-                            if (result == 1)
+                            if (result >= 100 && result <= 106 && chart != nullptr)
+                            {
+                                const double rates[] = { 0.5, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5 };
+                                changePracticeSettings (rates[result - 100], chart->getPracticeTransposition());
+                            }
+                            else if (result >= 200 && result <= 224)
+                            {
+                                setEditMode (false);
+                                changePracticeSettings (practiceSpeed, result - 212);
+                            }
+                            else if (result >= 300 && result <= 303)
+                            {
+                                const int beats[] = { 0, 2, 4, 8 };
+                                countInBeats = beats[result - 300];
+                            }
+                            else if (result == 15)
+                            {
+                                showDraftMenu();
+                            }
+                            else if (result == 1)
                             {
                                 openAudioChooser();
                             }
@@ -2466,6 +2553,7 @@ void MainComponent::showExerciseHowTo()
 
 void MainComponent::loadExercise (const ExerciseSpec& passedSpec)
 {
+    if (! preserveDraft()) return;
     // The exercise is sung in the CLASS'S vocabulary, whatever the app default:
     // Theory Foundations reads numbers first, so a Nashville-named warm-up and
     // a Nashville-labelled highway must agree.
@@ -2506,11 +2594,13 @@ void MainComponent::loadExercise (const ExerciseSpec& passedSpec)
     const auto rate = backing.getPreparedSampleRate() > 0.0 ? backing.getPreparedSampleRate()
                                                             : 48000.0;
 
-    backing.loadFromBuffer (ExerciseAudio::renderClickTrack (*chart, spec, rate),
-                            rate, "metronome");
-
-    backing.loadReferenceFromBuffer (ExerciseAudio::renderGuideTone (*chart, spec, rate),
-                                     rate, "pitch guide");
+    practiceBacking.samples = std::make_shared<juce::AudioBuffer<float>> (
+        ExerciseAudio::renderClickTrack (*chart, spec, rate));
+    practiceReference.samples = std::make_shared<juce::AudioBuffer<float>> (
+        ExerciseAudio::renderGuideTone (*chart, spec, rate));
+    practiceBacking.sampleRate = practiceReference.sampleRate = rate;
+    backing.loadFromBuffer (*practiceBacking.samples, rate, "metronome");
+    backing.loadReferenceFromBuffer (*practiceReference.samples, rate, "pitch guide");
 
     // ON by default for an exercise, and only for an exercise. A scale with
     // no reference pitch is not an exercise, it is a guessing game — but the
@@ -3113,6 +3203,7 @@ void MainComponent::openChartChooser()
 
 void MainComponent::loadChart (const juce::File& file)
 {
+    if (! preserveDraft()) return;
     juce::String error;
 
     // Parsed synchronously: a chart.json is tens of KB and this is a deliberate
@@ -3134,13 +3225,21 @@ void MainComponent::loadChart (const juce::File& file)
         return;
     }
 
-    // Remembered so the next Load chart... opens here rather than at the
-    // library root.
     settings->setLastChartDirectory (file.getParentDirectory());
+    if (drafts.matchesSource (*loaded))
+        if (auto recovered = drafts.load (drafts.fileFor (*loaded), error))
+            loaded = std::move (recovered);
+    loadChartData (std::move (loaded));
+}
 
+void MainComponent::loadChartData (std::unique_ptr<Chart> loaded)
+{
+    if (! preserveDraft()) return;
     chartIsExercise = false;
 
+    const bool recovered = loaded->isModified();
     auto summary = installChart (std::move (loaded));
+    if (recovered) summary << "   |   Recovered unsaved edits";
 
     //-------------------------------------------------------- backing track
     auto& backing = engine.getBackingPlayer();
@@ -3152,7 +3251,10 @@ void MainComponent::loadChart (const juce::File& file)
         juce::String audioError;
 
         if (backing.load (audioFile, audioError))
+        {
+            practiceBacking.file = audioFile;
             summary << "   |   backing: " << backing.getLoadedName();
+        }
         else
             summary << "   |   " << audioError;
     }
@@ -3174,6 +3276,7 @@ void MainComponent::loadChart (const juce::File& file)
     const auto haveReference = refFile != juce::File()
                                  && backing.loadReference (refFile, refError);
 
+    if (haveReference) practiceReference.file = refFile;
     guideVocalToggle.setVisible (haveReference);
     guideVocalToggle.setEnabled (haveReference);
     guideVocalToggle.setToggleState (false, juce::dontSendNotification);
@@ -3234,7 +3337,15 @@ juce::String MainComponent::installChart (std::unique_ptr<Chart> newChart)
     setListeningBack (false);
     hideReview();
 
+    practiceAudio.cancel();
     engine.getBackingPlayer().unload();
+    practiceRender.reset();
+    practiceBacking = {};
+    practiceReference = {};
+    practiceSpeed = 1.0;
+    countingIn = false;
+    editAfterPreparation = false;
+    summaryTakeFile = {};
 
     chart = std::move (newChart);
 
@@ -3287,6 +3398,7 @@ juce::String MainComponent::installChart (std::unique_ptr<Chart> newChart)
     rewindButton.setVisible (true);
     loopButton.setVisible (true);
     recordButton.setVisible (true);
+    recordButton.setEnabled (true);
     recordButton.setButtonText ("Rec");
     listenButton.setVisible (true);
     reviewButton.setVisible (true);
@@ -3317,6 +3429,8 @@ juce::String MainComponent::installChart (std::unique_ptr<Chart> newChart)
 
 void MainComponent::unloadChart()
 {
+    if (! preserveDraft()) return;
+    practiceAudio.cancel();
     stopRecording();
     setListeningBack (false);
     hideReview();
@@ -3359,6 +3473,10 @@ void MainComponent::unloadChart()
     pausedChartTime = 0.0;
 
     engine.getBackingPlayer().unload();
+    practiceRender.reset();
+    practiceBacking = {};
+    practiceReference = {};
+    practiceSpeed = 1.0;
     engine.setChartTargetMidi (-1.0f);
     engine.setChartTuningHz (440.0f);
 
@@ -3377,8 +3495,8 @@ void MainComponent::endTake (bool automatic)
 
     if (songPlaying)
     {
-        songPlaying = false;
         pausedChartTime = currentChartTime();
+        songPlaying = false;
         playButton.setButtonText ("Play");
         engine.getBackingPlayer().stop();
     }
@@ -3428,32 +3546,9 @@ void MainComponent::showReview()
     const auto& summary = lastTakeSummary;
 
     reviewOverlay.show (summary, chart->getTitle());
-    reviewOverlay.setTake (loadedTakeFile, engine.getTakeRecorder().hadDropout());
+    reviewOverlay.setTake (summaryTakeFile, summaryHadDropout);
 
     reviewShownForTake = true;
-
-    // The sidecar is written HERE rather than at stop(), because this is the
-    // first moment the summary exists — and a take on disk whose sidecar says
-    // how it went is what makes a takes folder browsable later.
-    if (loadedTakeFile.existsAsFile())
-    {
-        TakeRecorder::writeSidecar (loadedTakeFile,
-                                    engine.getTakeRecorder().getStartChartSeconds(),
-                                    chart->getSongId(), chart->getTitle(),
-                                    summary.percentInTune, summary.meanCents,
-                                    summary.headline());
-
-        // And into the student's own history, which is the cross-song answer
-        // to "how is this going" — the takes folder next to each song only
-        // ever answers "what happened in THIS song".
-        if (haveStudent)
-            StudentProfiles::appendHistory (student.name,
-                                            juce::Time::getCurrentTime().toISO8601 (true),
-                                            chart->getSongId(), chart->getTitle(),
-                                            summary.percentInTune, summary.meanCents,
-                                            summary.headline(),
-                                            loadedTakeFile);
-    }
 
     resized();
 }
@@ -3491,15 +3586,26 @@ void MainComponent::toggleRecording()
         return;
     }
 
-    if (! inChartMode())
+    if (! inChartMode() || practiceAudio.isBusy())
         return;
+    setEditMode (false);
 
     // Recording while listening back would capture the previous take coming out
     // of the speakers.
     setListeningBack (false);
 
     const auto stamp = juce::Time::getCurrentTime().formatted ("take-%Y%m%d-%H%M%S");
-    const auto destination = getTakesDirectory().getChildFile (stamp + ".wav");
+    const auto destination = getTakesDirectory().getNonexistentChildFile (stamp, ".wav");
+
+    // Resolve the new attempt's position before stamping the recording.
+    if (engine.getBackingPlayer().hasFinished() || reviewShownForTake)
+        seekSong (0.0);
+    else if (engine.getBackingPlayer().isCountingIn())
+        seekSong (currentChartTime()); // A recording must start with song audio.
+    countingIn = false;
+
+    scorer.reset();
+    engine.getBackingPlayer().unloadTake();
 
     juce::String error;
 
@@ -3539,6 +3645,26 @@ void MainComponent::stopRecording()
     }
 
     loadedTakeFile = finished;
+
+    // Persist once, against the performance that produced this recording.
+    // Viewing Review must never rewrite an earlier recording's results.
+    const auto summary = scorer.buildSummary();
+    lastTakeSummary = summary;
+    haveLastTakeSummary = true;
+    summaryTakeFile = finished;
+    summaryHadDropout = recorder.hadDropout();
+    const bool sidecarSaved = TakeRecorder::writeSidecar (
+        finished, recorder.getStartChartSeconds(), chart->getSongId(), chart->getTitle(),
+        summary.percentInTune, summary.meanCents, summary.headline(),
+        practiceSpeed, chart->getPracticeTransposition());
+    const bool historySaved = ! haveStudent || StudentProfiles::appendHistory (
+        student.name, juce::Time::getCurrentTime().toISO8601 (true),
+        chart->getSongId(), chart->getTitle(), summary.percentInTune,
+        summary.meanCents, summary.headline(), finished);
+
+    if (! sidecarSaved || ! historySaved)
+        footerLabel.setText ("Audio saved, but its results could not be saved.",
+                             juce::dontSendNotification);
 
     // Load it into the take deck straight away, so Listen is one click rather
     // than one click and a wait.
@@ -3591,6 +3717,18 @@ void MainComponent::setListeningBack (bool shouldListen)
 //==============================================================================
 void MainComponent::setEditMode (bool shouldEdit)
 {
+    if (shouldEdit && inChartMode())
+    {
+        if (practiceAudio.isBusy()) return;
+        stopRecording();
+        setSongPlaying (false);
+        if (chart->getPracticeTransposition() != 0)
+        {
+            editAfterPreparation = true;
+            changePracticeSettings (practiceSpeed, 0);
+            return;
+        }
+    }
     if (editMode == shouldEdit)
         return;
 
@@ -3621,6 +3759,9 @@ void MainComponent::chartEdited()
     if (! inChartMode())
         return;
 
+    stopRecording();
+    if (! chart->isModified()) drafts.discard (*chart);
+    else preserveDraft();
     // The lyric strip caches which notes carry text, and the highway's zoom is
     // derived from the chart's range; both have to be told.
     lyricStrip.setChart (chart.get());
@@ -3644,6 +3785,7 @@ void MainComponent::saveChart()
 {
     if (! inChartMode())
         return;
+    editPanel.commitPendingEdits();
 
     //-------------------------------------------------------------------------
     // A generated exercise has no file behind it, so saving one means choosing
@@ -3675,7 +3817,10 @@ void MainComponent::saveChart()
 
                                   if (ChartWriter::save (*chart, target, error))
                                   {
+                                      drafts.discard (*chart);
+                                      chart->setSourceFile (target);
                                       chart->markSaved();
+                                      editPanel.refresh();
                                       editPanel.setStatus ("Saved to " + target.getFileName());
                                   }
                                   else
@@ -3691,7 +3836,9 @@ void MainComponent::saveChart()
 
     if (ChartWriter::save (*chart, {}, error))
     {
+        drafts.discard (*chart);
         chart->markSaved();
+        editPanel.refresh();
 
         editPanel.setStatus (error.isNotEmpty()
                                ? error
@@ -3701,6 +3848,98 @@ void MainComponent::saveChart()
     {
         editPanel.setStatus (error);
     }
+}
+
+bool MainComponent::preserveDraft()
+{
+    editPanel.commitPendingEdits();
+    if (chart == nullptr || ! chart->isModified()) return true;
+    if (drafts.save (*chart)) return true;
+    editPanel.setStatus ("Could not save recovery draft. Save the chart before leaving.");
+    footerLabel.setText ("Could not save recovery draft. Save the chart before leaving.",
+                         juce::dontSendNotification);
+    return false;
+}
+
+void MainComponent::showDraftMenu()
+{
+    if (! preserveDraft()) return;
+    auto files = drafts.list();
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&lookAndFeel);
+    for (int i = 0; i < files.size(); ++i)
+    {
+        const auto data = juce::JSON::parse (files[i]);
+        menu.addItem (i + 1, data["title"].toString() + "  " + data["savedAt"].toString());
+    }
+    const juce::Component::SafePointer<MainComponent> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (overflowButton),
+        [safe, files] (int choice)
+        {
+            if (safe == nullptr || choice <= 0 || choice > files.size()) return;
+            juce::String error;
+            auto recovered = safe->drafts.load (files[choice - 1], error);
+            if (recovered != nullptr) safe->loadChartData (std::move (recovered));
+            else safe->footerLabel.setText (error, juce::dontSendNotification);
+        });
+}
+
+double MainComponent::countInBpm() const
+{
+    return (chartIsExercise ? exerciseSpec.bpm : chart != nullptr ? chart->getBpm() : 120.0)
+            * practiceSpeed;
+}
+
+void MainComponent::changePracticeSettings (double speed, int semitones)
+{
+    if (! inChartMode() || practiceAudio.isBusy()) return;
+    const auto delta = semitones - chart->getPracticeTransposition();
+    if (chart->getLowestMidi() + delta < 0 || chart->getHighestMidi() + delta > 127) return;
+    stopRecording();
+    setSongPlaying (false);
+    setListeningBack (false);
+    practicePosition = currentChartTime();
+    playButton.setEnabled (false);
+    recordButton.setEnabled (false);
+    practiceAudio.start (practiceBacking, practiceReference, speed, semitones);
+}
+
+void MainComponent::finishPracticePreparation (std::shared_ptr<PracticeAudio::Result> result)
+{
+    if (! inChartMode()) return;
+    playButton.setEnabled (true);
+    recordButton.setEnabled (true);
+    if (result->error.isNotEmpty())
+    {
+        editAfterPreparation = false;
+        footerLabel.setText (result->error, juce::dontSendNotification);
+        return;
+    }
+    auto& backing = engine.getBackingPlayer();
+    backing.unload();
+    juce::String error;
+    if (result->backing != juce::File()) backing.load (result->backing, error);
+    if (result->reference != juce::File()) backing.loadReference (result->reference, error);
+    practiceRender = std::move (result);
+    practiceSpeed = practiceRender->speed;
+    backing.setPlaybackSpeed (practiceSpeed);
+    chart->setPracticeTransposition (practiceRender->semitones);
+    loadedTakeFile = {};
+    summaryTakeFile = {};
+    haveLastTakeSummary = false;
+    listenButton.setEnabled (false);
+    scorer.setChart (chart.get());
+    highway.setChart (chart.get());
+    applyNamingMode();
+    pushGuideVocalGain();
+    seekSong (practicePosition);
+    if (editAfterPreparation)
+    {
+        editAfterPreparation = false;
+        setEditMode (true);
+    }
+    footerLabel.setText (error.isEmpty() ? "Practice audio ready. Press Play." : error,
+                         juce::dontSendNotification);
 }
 
 } // namespace pr

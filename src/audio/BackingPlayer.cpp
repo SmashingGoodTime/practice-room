@@ -262,7 +262,7 @@ bool BackingPlayer::loadTake (const juce::File& audioFile, double takeStartChart
 
     takeOffsetSeconds = juce::jmax (0.0, takeStartChartSeconds);
 
-    const auto startAt = juce::jmax (0.0, transport.getCurrentPosition() - takeOffsetSeconds);
+    const auto startAt = juce::jmax (0.0, transport.getCurrentPosition() - takeOffsetSeconds / getPlaybackSpeed());
 
     return installDeck (takeDeck, std::move (newSource), fileRate,
                         audioFile.getFileName(), lengthSecs, startAt);
@@ -282,16 +282,18 @@ void BackingPlayer::unload()
 
     {
         const juce::SpinLock::ScopedLockType sl (sourceLock);
-        transport.stop();
         transport.setSource (nullptr);
         referenceDeck.clear();
         takeDeck.clear();
         resampler.reset();
         readerSource.reset();
         memorySource.reset();
+        countInSamples = 0;
+        remainingBeats.store (0);
     }
 
     takeOffsetSeconds = 0.0;
+    playbackSpeed.store (1.0);
     loadedName.clear();
     positionSeconds.store (0.0, std::memory_order_relaxed);
     lengthSeconds.store (0.0, std::memory_order_relaxed);
@@ -345,11 +347,11 @@ void BackingPlayer::releaseResources()
 }
 
 //==============================================================================
-void BackingPlayer::start()
+void BackingPlayer::start (int countInBeats, double bpm)
 {
     // Any deck is enough: an a cappella chart with a recorded take has audio to
     // play even though there is no backing track.
-    if (! hasAnyAudio())
+    if (! hasAnyAudio() && countInBeats <= 0)
         return;
 
     {
@@ -363,6 +365,11 @@ void BackingPlayer::start()
             takeDeck.transport.setPosition (0.0);
         }
 
+        samplesPerBeat = (preparedRate > 0.0 ? preparedRate : 48000.0)
+                           * 60.0 / juce::jlimit (20.0, 400.0, bpm);
+        countInElapsed = 0;
+        countInSamples = (juce::int64) std::llround (samplesPerBeat * juce::jlimit (0, 8, countInBeats));
+        remainingBeats.store (juce::jlimit (0, 8, countInBeats));
         transport.start();
         referenceDeck.transport.start();
         takeDeck.transport.start();
@@ -374,14 +381,12 @@ void BackingPlayer::start()
 
 void BackingPlayer::stop()
 {
-    {
-        const juce::SpinLock::ScopedLockType sl (sourceLock);
-        transport.stop();
-        referenceDeck.transport.stop();
-        takeDeck.transport.stop();
-    }
-
+    const juce::SpinLock::ScopedLockType sl (sourceLock);
+    // Pause by not pulling samples. AudioTransportSource::stop waits for an
+    // audio callback, which cannot acquire our lock while stop holds it.
     playing.store (false, std::memory_order_relaxed);
+    countInSamples = 0;
+    remainingBeats.store (0);
 }
 
 void BackingPlayer::setPosition (double seconds)
@@ -390,11 +395,14 @@ void BackingPlayer::setPosition (double seconds)
 
     {
         const juce::SpinLock::ScopedLockType sl (sourceLock);
-        transport.setPosition (clamped);
-        referenceDeck.transport.setPosition (clamped);
+        const auto rate = getPlaybackSpeed();
+        countInSamples = 0;
+        remainingBeats.store (0);
+        transport.setPosition (clamped / rate);
+        referenceDeck.transport.setPosition (clamped / rate);
 
         // The take is offset by the chart time it started recording at.
-        takeDeck.transport.setPosition (juce::jmax (0.0, clamped - takeOffsetSeconds));
+        takeDeck.transport.setPosition (juce::jmax (0.0, (clamped - takeOffsetSeconds) / rate));
     }
 
     positionSeconds.store (clamped, std::memory_order_relaxed);
@@ -402,9 +410,9 @@ void BackingPlayer::setPosition (double seconds)
 }
 
 //==============================================================================
-void BackingPlayer::renderDeck (Deck& deck, int numSamples) noexcept
+void BackingPlayer::renderDeck (Deck& deck, int numSamples, int offset) noexcept
 {
-    if (! deck.loaded.load (std::memory_order_relaxed)
+    if (numSamples <= 0 || ! deck.loaded.load (std::memory_order_relaxed)
         || numSamples > deck.scratch.getNumSamples())
         return;
 
@@ -425,7 +433,7 @@ void BackingPlayer::renderDeck (Deck& deck, int numSamples) noexcept
     for (int ch = 0; ch < mixScratch.getNumChannels(); ++ch)
     {
         const auto srcCh = juce::jmin (ch, deck.scratch.getNumChannels() - 1);
-        mixScratch.addFrom (ch, 0, deck.scratch, srcCh, 0, numSamples, gain);
+        mixScratch.addFrom (ch, offset, deck.scratch, srcCh, 0, numSamples, gain);
     }
 }
 
@@ -442,14 +450,16 @@ void BackingPlayer::renderInto (juce::AudioBuffer<float>& buffer) noexcept
 
     if (! backingLoaded
         && ! referenceDeck.loaded.load (std::memory_order_relaxed)
-        && ! takeDeck.loaded.load (std::memory_order_relaxed))
+        && ! takeDeck.loaded.load (std::memory_order_relaxed)
+        && ! isCountingIn())
         return;
 
     // TRY only. A load is in flight; render silence this block rather than
     // block the audio thread. One dropped block during a song load is inaudible.
     const juce::SpinLock::ScopedTryLockType sl (sourceLock);
 
-    if (! sl.isLocked())
+    if (! sl.isLocked() || ! prepared.load (std::memory_order_acquire)
+        || ! playing.load (std::memory_order_relaxed))
         return;
 
     const auto numSamples = buffer.getNumSamples();
@@ -460,14 +470,30 @@ void BackingPlayer::renderInto (juce::AudioBuffer<float>& buffer) noexcept
 
     mixScratch.clear (0, numSamples);
 
-    if (backingLoaded)
+    const int intro = (int) juce::jmin<juce::int64> (numSamples, countInSamples);
+    for (int i = 0; i < intro; ++i)
     {
-        juce::AudioSourceChannelInfo info (&mixScratch, 0, numSamples);
+        const auto beatSample = std::fmod ((double) countInElapsed++, samplesPerBeat);
+        const auto seconds = beatSample / preparedRate;
+        const float click = seconds < 0.035
+            ? (float) (0.22 * std::exp (-seconds * 120.0)
+                        * std::sin (juce::MathConstants<double>::twoPi * 1000.0 * seconds)) : 0.0f;
+        for (int ch = 0; ch < mixScratch.getNumChannels(); ++ch)
+            mixScratch.setSample (ch, i, click);
+    }
+    countInSamples -= intro;
+    remainingBeats.store ((int) std::ceil ((double) countInSamples / samplesPerBeat));
+    const int content = numSamples - intro;
+    const double blockChartTime = transport.getCurrentPosition() * getPlaybackSpeed();
+    if (backingLoaded && content > 0)
+    {
+        juce::AudioSourceChannelInfo info (&mixScratch, intro, content);
         transport.getNextAudioBlock (info);
     }
-
-    renderDeck (referenceDeck, numSamples);
-    renderDeck (takeDeck, numSamples);
+    renderDeck (referenceDeck, content, intro);
+    const int beforeTake = backingLoaded ? (int) juce::jlimit (0.0, (double) content,
+        std::ceil ((takeOffsetSeconds - blockChartTime) * preparedRate / getPlaybackSpeed())) : 0;
+    renderDeck (takeDeck, content - beforeTake, intro + beforeTake);
 
     // Mix on top of the mic pass-through. The analysis chain has already read
     // the input, so this cannot leak into the pitch detector.
@@ -486,9 +512,10 @@ void BackingPlayer::renderInto (juce::AudioBuffer<float>& buffer) noexcept
     // an optional overlay that can be loaded and unloaded mid-song, and a clock
     // that stops existing when you untick a checkbox is not a clock.
     //-------------------------------------------------------------------------
+    if (content <= 0) return;
     if (backingLoaded)
     {
-        positionSeconds.store (transport.getCurrentPosition(), std::memory_order_relaxed);
+        positionSeconds.store (transport.getCurrentPosition() * getPlaybackSpeed(), std::memory_order_relaxed);
 
         if (transport.hasStreamFinished())
         {
@@ -496,9 +523,9 @@ void BackingPlayer::renderInto (juce::AudioBuffer<float>& buffer) noexcept
             playing.store (false, std::memory_order_relaxed);
         }
     }
-    else if (takeDeck.loaded.load (std::memory_order_relaxed))
+    else if (takeDeck.loaded.load (std::memory_order_relaxed) && getTakeGain() > 0.0f)
     {
-        positionSeconds.store (takeDeck.transport.getCurrentPosition() + takeOffsetSeconds,
+        positionSeconds.store (takeDeck.transport.getCurrentPosition() * getPlaybackSpeed() + takeOffsetSeconds,
                                std::memory_order_relaxed);
 
         if (takeDeck.transport.hasStreamFinished())

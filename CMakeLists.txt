@@ -83,6 +83,7 @@ target_sources(PracticeRoom PRIVATE
     src/app/VoiceType.cpp
     src/dsp/AnalysisChain.cpp
     src/audio/BackingPlayer.cpp
+    src/audio/PracticeAudio.cpp
     src/audio/ReferenceTone.cpp
     src/audio/TakeRecorder.cpp
     src/chart/Chart.cpp
@@ -107,6 +108,8 @@ target_sources(PracticeRoom PRIVATE
     src/ui/ChartEditPanelComponent.cpp)
 
 target_include_directories(PracticeRoom PRIVATE
+    third_party/signalsmith-stretch
+    third_party/linear/include
     src
     # JUCE's module root, so the shared code can reach
     # <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>.
@@ -344,12 +347,23 @@ if (PR_BUILD_TESTS)
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
 
+    juce_add_console_app(pr_integration_tests PRODUCT_NAME "pr_integration_tests")
+    target_sources(pr_integration_tests PRIVATE tests/test_integration.cpp)
+    target_include_directories(pr_integration_tests PRIVATE src)
+    target_compile_definitions(pr_integration_tests PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
+        JUCE_MODAL_LOOPS_PERMITTED=1)
+    target_link_libraries(pr_integration_tests PRIVATE PracticeRoom
+        juce::juce_audio_utils juce::juce_gui_extra juce::juce_dsp)
+
     # WORKING_DIRECTORY is the repo root: pr_chart_tests parses the real
     # songs/synth-demo/chart.json and pr_render_tests resolves the library root
     # by walking up from the executable, and both are happier started from here.
-    foreach(runner pr_tests pr_chart_tests pr_score_tests pr_backing_tests pr_render_tests pr_instrument_tests)
+    foreach(runner pr_tests pr_chart_tests pr_score_tests pr_backing_tests pr_render_tests pr_instrument_tests pr_integration_tests)
         add_test(NAME ${runner}
                  COMMAND ${runner}
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        set_tests_properties(${runner} PROPERTIES
+            ENVIRONMENT "PRACTICE_ROOM_DATA=${CMAKE_CURRENT_BINARY_DIR}/test-data/${runner}")
     endforeach()
 endif()

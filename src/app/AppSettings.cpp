@@ -1,3 +1,4 @@
+#include "DataDirectory.h"
 #include "AppSettings.h"
 
 // For the length presets only. Header-only use of a constant — this file gains
@@ -87,6 +88,13 @@ AppSettings::AppSettings()
     options.folderName          = "PracticeRoom";
     options.osxLibrarySubFolder = "Application Support";
 
+    if (juce::SystemStats::getEnvironmentVariable ("PRACTICE_ROOM_DATA", {}).isNotEmpty())
+    {
+        props = std::make_unique<juce::PropertiesFile> (
+            dataDirectory().getChildFile ("PracticeRoom.settings"), options);
+        return;
+    }
+
     // Autosave on a timer as well as on demand, so a setting survives a crash
     // that never reaches our own save().
     options.millisecondsBeforeSaving = 2000;
@@ -125,8 +133,7 @@ juce::File AppSettings::getSettingsFile() const
 //==============================================================================
 juce::File AppSettings::defaultLibraryRoot()
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-              .getChildFile ("PracticeRoom")
+    return dataDirectory()
               .getChildFile ("songs");
 }
 
@@ -279,8 +286,7 @@ juce::File AppSettings::getTakesDirectory (const juce::File& songDirectory,
                           ? juce::File::createLegalFileName (songId)
                           : juce::String ("unsorted");
 
-    auto fallback = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                       .getChildFile ("PracticeRoom")
+    auto fallback = dataDirectory()
                        .getChildFile ("takes")
                        .getChildFile (safeId);
 

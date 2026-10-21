@@ -1,3 +1,4 @@
+#include "../app/DataDirectory.h"
 /*
   ==============================================================================
 
@@ -59,8 +60,7 @@ SongImporter::~SongImporter()
 //==============================================================================
 juce::File SongImporter::getSettingsFile()
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-              .getChildFile ("PracticeRoom")
+    return dataDirectory()
               .getChildFile ("importer.json");
 }
 
@@ -136,7 +136,8 @@ juce::File SongImporter::findInterpreter()
         juce::File::getSpecialLocation (juce::File::currentExecutableFile).getParentDirectory());
 }
 
-bool SongImporter::checkInterpreter (const juce::File& python, juce::String& error)
+bool SongImporter::checkInterpreter (const juce::File& python, juce::String& error,
+                                      std::function<bool()> cancelled, int timeoutMs)
 {
     if (python == juce::File() || ! python.existsAsFile())
     {
@@ -153,14 +154,20 @@ bool SongImporter::checkInterpreter (const juce::File& python, juce::String& err
         return false;
     }
 
-    const auto output = probe.readAllProcessOutput();
-
-    if (! probe.waitForProcessToFinish (20000))
+    const auto deadline = juce::Time::getMillisecondCounterHiRes() + timeoutMs;
+    while (! probe.waitForProcessToFinish (50))
     {
-        probe.kill();
-        error = "Timed out checking " + python.getFileName();
-        return false;
+        if ((cancelled && cancelled())
+            || juce::Time::getMillisecondCounterHiRes() >= deadline)
+        {
+            probe.kill();
+            probe.waitForProcessToFinish (1000);
+            error = cancelled && cancelled() ? "Import cancelled."
+                                               : "Timed out checking " + python.getFileName();
+            return false;
+        }
     }
+    const auto output = probe.readAllProcessOutput();
 
     if (probe.getExitCode() != 0)
     {
@@ -197,8 +204,11 @@ bool SongImporter::start (const juce::File& audioFile, const juce::String& partT
 
     interpreter = findInterpreter();
 
-    if (! checkInterpreter (interpreter, error))
+    if (! interpreter.existsAsFile())
+    {
+        error = "No Python interpreter found. Choose the analysis environment's Python.";
         return false;
+    }
 
     sourceFile = audioFile;
 
@@ -253,15 +263,41 @@ void SongImporter::cancel()
 //==============================================================================
 void SongImporter::run()
 {
-    juce::StringArray cmd;
-    cmd.add (interpreter.getFullPathName());
-    cmd.add ("-m");
-    cmd.add ("practicechart.cli");
-    cmd.add ("add-song");
-    cmd.add (sourceFile.getFullPathName());
-    cmd.add ("--progress-json");
-    cmd.add ("--cancel-file");
-    cmd.add (cancelFile.getFullPathName());
+    juce::String probeError;
+    if (! checkInterpreter (interpreter, probeError, [this] { return threadShouldExit(); }))
+    {
+        const juce::ScopedLock sl (lock);
+        outcome = {};
+        outcome.message = probeError;
+        outcome.cancelled = threadShouldExit();
+        haveOutcome = true;
+        triggerAsyncUpdate();
+        return;
+    }
+
+    // Pipes on Windows block while waiting to fill a read. A regular file lets
+    // us tail available bytes and check cancellation even when Python is silent.
+    juce::TemporaryFile logFile (".log");
+    if (! logFile.getFile().replaceWithText ({}))
+    {
+        const juce::ScopedLock sl (lock);
+        outcome = {};
+        outcome.message = "Could not create an import progress log.";
+        haveOutcome = true;
+        triggerAsyncUpdate();
+        return;
+    }
+    juce::StringArray cmd {
+        interpreter.getFullPathName(), "-u", "-c",
+        "import os,runpy,sys; f=open(sys.argv[1],'ab',buffering=0); "
+        "os.dup2(f.fileno(),1); os.dup2(f.fileno(),2); "
+        "sys.stdout=sys.__stdout__=open(1,'w',encoding='utf-8',buffering=1,closefd=False); "
+        "sys.stderr=sys.__stderr__=open(2,'w',encoding='utf-8',buffering=1,closefd=False); "
+        "sys.argv=sys.argv[2:]; runpy.run_module('practicechart.cli',run_name='__main__')",
+        logFile.getFile().getFullPathName(), "practicechart.cli", "add-song",
+        sourceFile.getFullPathName(), "--progress-json", "--cancel-file",
+        cancelFile.getFullPathName()
+    };
 
     // Which part to chart. "voice" is the CLI default, so it is only sent when
     // it differs - keeps the command line identical to before for singers.
@@ -273,7 +309,7 @@ void SongImporter::run()
 
     juce::ChildProcess proc;
 
-    if (! proc.start (cmd, juce::ChildProcess::wantStdOut | juce::ChildProcess::wantStdErr))
+    if (! proc.start (cmd, 0))
     {
         const juce::ScopedLock sl (lock);
         outcome = {};
@@ -283,57 +319,48 @@ void SongImporter::run()
         return;
     }
 
-    juce::String buffer;
-    juce::uint32 cancelledAtMs = 0;
+    std::string buffer;
+    double cancelledAtMs = -1.0;
+    juce::FileInputStream log (logFile.getFile());
 
     for (;;)
     {
-        // Small buffer on purpose. JUCE's Windows read() keeps peeking until it
-        // has filled the buffer or the child exits, so the size IS the update
-        // latency: 4 KB would hold a whole stage's worth of progress lines back.
-        char raw[256];
-        const auto got = proc.readProcessOutput (raw, (int) sizeof (raw));
+        char raw[8192];
+        const auto got = log.read (raw, (int) sizeof (raw));
+        if (got > 0)
+            buffer.append (raw, (size_t) got);
 
-        if (got <= 0)
-            break;   // read() only returns 0 once the child has exited AND the
-                     // pipe is drained, so this is the end, not a lull.
-
-        buffer += juce::String::fromUTF8 (raw, got);
-
-        // Split on \n only. tqdm's \r redraws stay glued to the following line,
-        // which is fine: they are log text, never protocol.
-        for (;;)
+        for (auto nl = buffer.find ('\n'); nl != std::string::npos; nl = buffer.find ('\n'))
         {
-            const auto nl = buffer.indexOfChar ('\n');
-
-            if (nl < 0)
-                break;
-
-            consume (buffer.substring (0, nl).trim());
-            buffer = buffer.substring (nl + 1);
+            consume (juce::String::fromUTF8 (buffer.data(), (int) nl).trim());
+            buffer.erase (0, nl + 1);
         }
+        // Bound a malformed/noisy child's unfinished line. Decode only complete
+        // lines, so a UTF-8 character split between reads is kept intact.
+        if (buffer.size() > 1024 * 1024)
+            buffer.clear();
 
-        // The cancel file has been written; give the CLI a chance to act on it
-        // itself, and only then take the hammer out.
         if (threadShouldExit())
         {
-            const auto now = juce::Time::getMillisecondCounter();
-
-            if (cancelledAtMs == 0)
+            const auto now = juce::Time::getMillisecondCounterHiRes();
+            if (cancelledAtMs < 0.0)
                 cancelledAtMs = now;
-            else if (now - cancelledAtMs > (juce::uint32) kCancelGraceMs)
+            if (now - cancelledAtMs >= kCancelGraceMs)
             {
                 proc.kill();
+                proc.waitForProcessToFinish (1000);
                 break;
             }
         }
+        if (got <= 0 && ! proc.isRunning())
+            break;
+        if (got <= 0)
+            wait (25);
     }
+    if (! buffer.empty())
+        consume (juce::String::fromUTF8 (buffer.data(), (int) buffer.size()).trim());
 
-    if (buffer.trim().isNotEmpty())
-        consume (buffer.trim());
-
-    proc.waitForProcessToFinish (2000);
-
+    proc.waitForProcessToFinish (1000);
     const auto exitCode = proc.getExitCode();
     cancelFile.deleteFile();
 

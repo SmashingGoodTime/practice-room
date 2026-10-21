@@ -157,6 +157,7 @@ std::unique_ptr<Chart> Chart::parse (const juce::var& json, juce::String& error)
     chart->referenceAudio  = getString (song, "referenceAudio");
     chart->durationSeconds = getDouble (song, "durationSeconds", 0.0);
     chart->tuningHz        = getDouble (song, "tuningHz", 440.0);
+    chart->bpm = juce::jlimit (20.0, 400.0, getDouble (song, "bpm", 120.0));
 
     if (! (chart->tuningHz > 0.0))
         chart->tuningHz = 440.0;
@@ -525,6 +526,8 @@ bool Chart::setNoteSyllable (int index, const juce::String& syllable)
     if (index < 0 || index >= (int) notes.size())
         return false;
 
+    checkpoint();
+    lyricSource = "manual";
     notes[(size_t) index].syllable = syllable.trim();
 
     // A note that now has text but no role would render as a bare syllable with
@@ -543,6 +546,7 @@ bool Chart::setNoteMidi (int index, int midi)
     if (index < 0 || index >= (int) notes.size())
         return false;
 
+    checkpoint();
     notes[(size_t) index].midi = juce::jlimit (0, 127, midi);
 
     // The reference singer's deviation belonged to the OLD pitch. Carrying it
@@ -589,6 +593,7 @@ bool Chart::setNoteTiming (int index, double startSeconds, double durationSecond
         }
     }
 
+    checkpoint();
     notes[(size_t) index].startSeconds    = start;
     notes[(size_t) index].durationSeconds = duration;
 
@@ -601,6 +606,7 @@ bool Chart::setNoteType (int index, NoteType type)
     if (index < 0 || index >= (int) notes.size())
         return false;
 
+    checkpoint();
     notes[(size_t) index].type = type;
     refreshAfterEdit();
     return true;
@@ -617,6 +623,7 @@ bool Chart::removeNote (int index)
     if (notes.size() <= 1)
         return false;
 
+    checkpoint();
     notes.erase (notes.begin() + index);
     refreshAfterEdit();
     return true;
@@ -658,6 +665,7 @@ int Chart::insertNote (double startSeconds, double durationSeconds_, int midi,
     for (const auto& n : notes)
         nextId = std::max (nextId, n.id + 1);
 
+    checkpoint();
     ChartNote note;
     note.id              = nextId;
     note.startSeconds    = start;
@@ -688,6 +696,8 @@ int Chart::insertNote (double startSeconds, double durationSeconds_, int midi,
 
 void Chart::markLyricsManual()
 {
+    if (lyricSource == "manual") return;
+    checkpoint();
     lyricSource = "manual";
     modified = true;
 }
@@ -726,6 +736,7 @@ bool Chart::setPhraseText (int phraseIndex, const juce::String& text)
     if (indices.empty())
         return false;
 
+    checkpoint();
     auto tokens = juce::StringArray::fromTokens (text.trim(), " \t\r\n", "");
     tokens.removeEmptyStrings();
 
@@ -763,8 +774,69 @@ bool Chart::setPhraseText (int phraseIndex, const juce::String& text)
 
     phrase.text = text.trim();
 
-    markLyricsManual();
+    lyricSource = "manual";
     refreshAfterEdit();
+    return true;
+}
+
+Chart::EditState Chart::editState() const
+{
+    return { notes, phrases, lyricSource, durationSeconds, revision };
+}
+
+void Chart::checkpoint()
+{
+    if (undoStates.size() >= 100) undoStates.erase (undoStates.begin());
+    undoStates.push_back (editState());
+    redoStates.clear();
+    revision = ++nextRevision;
+}
+
+void Chart::restoreEditState (const EditState& state)
+{
+    notes = state.notes;
+    phrases = state.phrases;
+    lyricSource = state.lyricSource;
+    refreshAfterEdit();
+    durationSeconds = state.duration;
+    revision = state.revision;
+    modified = revision != savedRevision;
+}
+
+bool Chart::undo()
+{
+    if (! canUndo()) return false;
+    redoStates.push_back (editState());
+    restoreEditState (undoStates.back());
+    undoStates.pop_back();
+    return true;
+}
+
+bool Chart::redo()
+{
+    if (! canRedo()) return false;
+    undoStates.push_back (editState());
+    restoreEditState (redoStates.back());
+    redoStates.pop_back();
+    return true;
+}
+
+bool Chart::setPracticeTransposition (int semitones)
+{
+    if (semitones < -12 || semitones > 12) return false;
+    const int delta = semitones - practiceSemitones;
+    for (const auto& n : notes)
+        if (n.midi + delta < 0 || n.midi + delta > 127) return false;
+    for (auto& n : notes) n.midi += delta;
+    for (auto* states : { &undoStates, &redoStates })
+        for (auto& state : *states)
+            for (auto& n : state.notes) n.midi += delta;
+    for (auto& midi : contour.fracMidi)
+        if (std::isfinite (midi)) midi += (float) delta;
+    lowestMidi += delta;
+    highestMidi += delta;
+    keyRootPitchClass = (keyRootPitchClass + delta + 24) % 12;
+    practiceSemitones = semitones;
     return true;
 }
 

@@ -118,6 +118,13 @@ ChartEditPanelComponent::ChartEditPanelComponent (Theme& t)
     insertButton.onClick = [this] { insertAfterSelected(); };
     addAndMakeVisible (insertButton);
 
+    undoButton.onClick = [this] { undo(); };
+    redoButton.onClick = [this] { redo(); };
+    undoButton.setTooltip ("Undo the last chart edit (Ctrl+Z)");
+    redoButton.setTooltip ("Redo the last chart edit (Ctrl+Shift+Z)");
+    addAndMakeVisible (undoButton);
+    addAndMakeVisible (redoButton);
+
     saveButton.setTooltip ("Write these changes back to chart.json. The previous "
                            "file is kept as chart.json.bak.");
     saveButton.onClick = [this] { if (onSave != nullptr) onSave(); };
@@ -132,6 +139,7 @@ ChartEditPanelComponent::ChartEditPanelComponent (Theme& t)
     syllableEditor.setTooltip ("The word or syllable sung on this note. Leave it "
                                "empty for a note with no lyric - that is normal and "
                                "common on held notes.");
+    syllableEditor.onTextChange = [this] { if (! updating) wordDirty = true; };
     syllableEditor.onReturnKey = [this] { commitSyllable(); };
     syllableEditor.onFocusLost = [this] { commitSyllable(); };
     addAndMakeVisible (syllableEditor);
@@ -145,6 +153,8 @@ ChartEditPanelComponent::ChartEditPanelComponent (Theme& t)
     phraseEditor.setTooltip ("Retype the whole line and press Return: the words are "
                              "spread one per note across this phrase. This is the fast "
                              "way to fix a line the transcriber got wrong.");
+    phraseEditor.onTextChange = [this] { if (! updating) phraseDirty = true; };
+    phraseEditor.onFocusLost = [this] { if (phraseDirty) commitPhraseText(); };
     phraseEditor.onReturnKey = [this] { commitPhraseText(); };
     addAndMakeVisible (phraseEditor);
 
@@ -204,6 +214,7 @@ const ChartNote* ChartEditPanelComponent::selectedNote() const noexcept
 void ChartEditPanelComponent::refresh()
 {
     const juce::ScopedValueSetter<bool> guard (updating, true);
+    wordDirty = phraseDirty = false;
 
     const auto* note = selectedNote();
     const auto haveNote = note != nullptr;
@@ -216,6 +227,8 @@ void ChartEditPanelComponent::refresh()
     syllableEditor.setEnabled (haveNote);
     phraseEditor.setEnabled (haveNote);
     saveButton.setEnabled (chart != nullptr);
+    undoButton.setEnabled (chart != nullptr && chart->canUndo());
+    redoButton.setEnabled (chart != nullptr && chart->canRedo());
 
     if (! haveNote)
     {
@@ -493,7 +506,7 @@ void ChartEditPanelComponent::applyTheme()
 
     for (auto* b : { &prevButton, &nextButton, &octaveDown, &semiDown, &semiUp, &octaveUp,
                      &earlier, &later, &shorter, &longer, &deleteButton, &insertButton,
-                     &saveButton })
+                     &saveButton, &undoButton, &redoButton })
     {
         b->setColour (juce::TextButton::buttonColourId, v.panel);
         b->setColour (juce::TextButton::textColourOffId, v.text);
@@ -585,6 +598,10 @@ void ChartEditPanelComponent::resized()
 
     //------------------------------------------------------------ bottom row
     auto row = bounds.removeFromTop (rowHeight);
+    redoButton.setBounds (row.removeFromRight (48));
+    row.removeFromRight (4);
+    undoButton.setBounds (row.removeFromRight (48));
+    row.removeFromRight (8);
 
     syllableCaption.setBounds (row.removeFromLeft (34));
     row.removeFromLeft (4);
@@ -602,6 +619,34 @@ void ChartEditPanelComponent::resized()
     row.removeFromRight (8);
 
     phraseEditor.setBounds (row);
+}
+
+void ChartEditPanelComponent::undo()
+{
+    if (chart != nullptr && chart->undo())
+    {
+        if (chart->indexForId (selectedNoteId) < 0)
+            selectedNoteId = chart->getNotes().front().id;
+        setStatus ("Edit undone.");
+        afterEdit();
+    }
+}
+
+void ChartEditPanelComponent::redo()
+{
+    if (chart != nullptr && chart->redo())
+    {
+        if (chart->indexForId (selectedNoteId) < 0)
+            selectedNoteId = chart->getNotes().front().id;
+        setStatus ("Edit redone.");
+        afterEdit();
+    }
+}
+
+void ChartEditPanelComponent::commitPendingEdits()
+{
+    if (wordDirty) commitSyllable();
+    if (phraseDirty) commitPhraseText();
 }
 
 } // namespace pr

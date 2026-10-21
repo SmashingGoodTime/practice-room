@@ -52,6 +52,7 @@ description. Source code may not be copied, pasted, transcribed, or machine-tran
 | Dependency | Version | Licence | Notes |
 |---|---|---|---|
 | **JUCE** | 9.0.0 (2026-07-21) | **AGPLv3 OR commercial** | Dual-licensed. We take the free **Starter** tier — perpetual, $0, covers revenue/funding up to **$20,000/yr**, no splash-screen requirement (dropped in JUCE 8). Requires registering a juce.com account and accepting the JUCE 9 EULA. **An unregistered `git clone` is AGPL by default.** https://juce.com/legal/juce-9-licence/ |
+| Signalsmith Stretch / Linear | pinned revisions in `third_party/*/REVISION.txt` | MIT | Pitch/time processing; notices included in `third_party/*/LICENSE.txt`. |
 | lunasvg | bundled (JUCE 9 dependency) | MIT | JUCE 9's new SVG parser. No obligation. |
 | **ASIO SDK** | bundled in JUCE since 8.0.11 | **GPLv3 or Steinberg proprietary** | **The one live copyleft edge.** Compiled only when `JUCE_ASIO=1`, i.e. only via `-DPR_ENABLE_ASIO=ON`. For a personal, undistributed tool, GPLv3 obligations never trigger (no distribution = no copyleft). **If the app is ever distributed closed-source**, either build with `PR_ENABLE_ASIO=OFF` (falls back to WASAPI) or obtain Steinberg's proprietary ASIO licence. **Default is OFF.** |
 | MPM / NSDF pitch detector | — | **Our own code** | Written from McLeod & Wyvill (2005), referencing `sevagh/pitch-detection` (MIT). Reading and adapting MIT code is unambiguously safe. |

@@ -31,11 +31,13 @@
 #include <limits>
 
 #include "AudioEngine.h"
+#include "audio/PracticeAudio.h"
 #include "app/AppSettings.h"
 #include "app/Instrument.h"
 #include "app/NativeFullScreen.h"
 #include "app/StudentProfile.h"
 #include "chart/Chart.h"
+#include "chart/ChartDrafts.h"
 #include "dsp/OneEuroFilter.h"
 #include "exercise/ExerciseDiagram.h"
 #include "exercise/ExerciseLibrary.h"
@@ -75,6 +77,7 @@ public:
     void parentHierarchyChanged() override;
 
 private:
+    friend struct PracticeRoomIntegrationTest;
     void onVBlank();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
@@ -122,6 +125,9 @@ private:
     void openChartChooser();
     void loadChart (const juce::File&);
     void unloadChart();
+    void loadChartData (std::unique_ptr<Chart>);
+    void showDraftMenu();
+    bool preserveDraft();
     bool inChartMode() const noexcept { return chart != nullptr; }
 
     /** Everything shared between loading a chart from disk and generating an
@@ -134,6 +140,9 @@ private:
 
     void setSongPlaying (bool shouldPlay);
     void pushGuideVocalGain();
+    void changePracticeSettings (double speed, int semitones);
+    void finishPracticePreparation (std::shared_ptr<PracticeAudio::Result>);
+    double countInBpm() const;
     void pushMonitorLevel();
     void seekSong (double chartSeconds);
 
@@ -404,7 +413,15 @@ private:
         destructor clears them and cancels explicitly rather than relying on
         member destruction order. */
     SongImporter importer;
+    PracticeAudio practiceAudio;
+    PracticeAudio::Source practiceBacking, practiceReference;
+    std::shared_ptr<PracticeAudio::Result> practiceRender;
+    double practiceSpeed = 1.0, practicePosition = 0.0;
+    int countInBeats = 0;
+    bool countingIn = false;
+    bool editAfterPreparation = false;
 
+    ChartDrafts drafts;
     std::unique_ptr<Chart> chart;
     std::unique_ptr<juce::FileChooser> chooser;   // MUST be a member: a stack-local
                                                   // FileChooser silently never appears.
@@ -461,7 +478,8 @@ private:
 
     bool editMode = false;
 
-    juce::File loadedTakeFile;
+    juce::File loadedTakeFile, summaryTakeFile;
+    bool summaryHadDropout = false;
 
     /** The window the full-screen shortcut is registered on. A SafePointer
         because the editor can outlive a reparenting and must not hand a

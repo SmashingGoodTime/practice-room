@@ -130,10 +130,11 @@ public:
         so the newest sample always sits at the now-line no matter which clock
         drives the chart, and the mic trace stays visible while paused, while
         stopped, and before the song has ever been started. */
-    void setClock (double streamNowSeconds, double chartNowSeconds) noexcept
+    void setClock (double streamNowSeconds, double chartNowSeconds, double rate = 1.0) noexcept
     {
         streamNow = streamNowSeconds;
         nowTime   = chartNowSeconds;
+        playbackRate = rate;
     }
 
     /** Chart time with no stream mapping — for use before any audio arrives. */
@@ -144,7 +145,7 @@ public:
         TimelineMap so the renderer and the tested invariant cannot drift. */
     double chartTimeFor (double sampleStreamSeconds) const noexcept
     {
-        return TimelineMap { streamNow, nowTime }.chartTimeFor (sampleStreamSeconds);
+        return TimelineMap { streamNow, nowTime, 2.0, 3.5, playbackRate }.chartTimeFor (sampleStreamSeconds);
     }
 
     void setTolerances (float tFullCents, float tZeroCents) noexcept;
@@ -300,6 +301,7 @@ private:
     BackgroundLayer background { *this };
 
     double nowTime = 0.0;      ///< chart seconds at the now-line
+    double playbackRate = 1.0;
     double streamNow = 0.0;    ///< audio-stream seconds of that same instant
 
     // Vertical view, in MIDI. `view*` animate toward `target*`.

@@ -189,6 +189,10 @@ public:
     const juce::String& getSongId() const noexcept { return songId; }
 
     double getDurationSeconds() const noexcept { return durationSeconds; }
+    double getBpm() const noexcept { return bpm; }
+    int getPracticeTransposition() const noexcept { return practiceSemitones; }
+    bool setPracticeTransposition (int semitones);
+
     double getTuningHz()        const noexcept { return tuningHz; }
 
     /** Pitch class of the song's key, 0-11 (0 = C), for degree-based note
@@ -266,7 +270,17 @@ public:
 
     /** True once anything has been edited and not yet saved. */
     bool isModified() const noexcept { return modified; }
-    void markSaved() noexcept { modified = false; }
+    void markSaved() noexcept { savedRevision = revision; modified = false; }
+    bool canUndo() const noexcept { return ! undoStates.empty(); }
+    bool canRedo() const noexcept { return ! redoStates.empty(); }
+    bool undo();
+    bool redo();
+    void setSourceFile (const juce::File& file)
+    {
+        sourceFile = file;
+        baseDirectory = file == juce::File() ? juce::File() : file.getParentDirectory();
+    }
+    void markRecovered() noexcept { revision = ++nextRevision; modified = true; }
 
     /** Replaces a note's text. An EMPTY string is legal and meaningful — it
         removes the syllable, which is the right fix when the transcriber
@@ -315,6 +329,8 @@ private:
     int lyricNoteCount = 0;
     double durationSeconds = 0.0;
     double tuningHz = 440.0;
+    double bpm = 120.0;
+    int practiceSemitones = 0;
     int    keyRootPitchClass = 0;
 
     std::vector<ChartNote>    notes;      ///< sorted by startSeconds
@@ -327,6 +343,20 @@ private:
     juce::File baseDirectory;
     juce::File sourceFile;
     bool       modified = false;
+
+    struct EditState
+    {
+        std::vector<ChartNote> notes;
+        std::vector<ChartPhrase> phrases;
+        juce::String lyricSource;
+        double duration;
+        uint64_t revision;
+    };
+    std::vector<EditState> undoStates, redoStates;
+    uint64_t revision = 0, savedRevision = 0, nextRevision = 0;
+    EditState editState() const;
+    void restoreEditState (const EditState&);
+    void checkpoint();
 
     void finalise();
 

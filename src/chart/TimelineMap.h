@@ -43,10 +43,12 @@ struct TimelineMap
     double historySeconds   = 2.0;   ///< visible span left of the now-line
     double lookaheadSeconds = 3.5;   ///< visible span right of the now-line
 
+    double playbackRate = 1.0;
+
     /** Chart time a stream-stamped sample belongs at. */
     double chartTimeFor (double sampleStreamSeconds) const noexcept
     {
-        return chartNow + (sampleStreamSeconds - streamNow);
+        return chartNow + (sampleStreamSeconds - streamNow) * playbackRate;
     }
 
     /** Age of a sample, in the clock the samples are actually stamped in.

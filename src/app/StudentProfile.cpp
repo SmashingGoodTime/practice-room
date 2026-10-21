@@ -1,3 +1,4 @@
+#include "DataDirectory.h"
 #include "StudentProfile.h"
 
 namespace pr
@@ -23,8 +24,7 @@ juce::File historyFileFor (const juce::String& name)
 //==============================================================================
 juce::File StudentProfiles::directory()
 {
-    auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                  .getChildFile ("PracticeRoom")
+    auto dir = dataDirectory()
                   .getChildFile ("students");
 
     dir.createDirectory();

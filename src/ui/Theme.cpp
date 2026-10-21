@@ -1,3 +1,4 @@
+#include "../app/DataDirectory.h"
 /*
   ==============================================================================
 
@@ -630,8 +631,7 @@ Theme::~Theme()
 juce::File Theme::getThemeFile()
 {
     // On Windows this is %APPDATA% (Roaming).
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-              .getChildFile ("PracticeRoom")
+    return dataDirectory()
               .getChildFile ("theme.json");
 }
 
