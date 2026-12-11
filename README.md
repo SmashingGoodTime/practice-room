@@ -5,12 +5,20 @@ against the notes of a song, in real time, so you can see *where* you are flat o
 rather than just being told that you are. Drums are unpitched, so they are detected by
 onset and scored purely on timing.
 
-![Practising against a chart: target notes scrolling right to left, with the live sung pitch traced against them](docs/demo.gif)
+**[Download it for Windows](https://github.com/SmashingGoodTime/practice-room/releases/latest/download/Practice-Room-Windows.zip)**,
+unzip it and open `Practice Room`. There is nothing to install. If Windows says it "protected
+your PC", that is only because it has not met the app before: **More info**, then **Run anyway**.
 
-Blue bars are the target notes and the bright one at the now-line is the note due right now.
-The green trace is the live sung pitch, and the faint grey line behind it is the reference
-contour the chart was built from. Bottom left reads out cents, clarity and input level.
-*(The lyric strip is spliced out of this capture.)*
+The exercises and the demo song work straight away. **Add song...**, which turns your own music
+into charts, also needs the [offline pipeline](#the-offline-pipeline). On Linux,
+[build it yourself](#building).
+
+![Practising a major scale: notes scrolling right to left, with the live sung pitch traced over them](docs/demo.gif)
+
+Purple bars are the notes to come, and the bright one at the now-line is the note due right now.
+The green trace is the live sung pitch. Once a note has been sung its bar is recoloured by how
+close it was, from green through to red. Bottom left reads out cents, clarity and input level.
+*(Captured in the Neon theme, with a synthesised voice doing the singing.)*
 
 Two halves:
 
